@@ -27,7 +27,7 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 4091;
 
 // ================= ALLOWED ORIGINS =================
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://yourdomain.com,http://localhost:4091,http://127.0.0.1:4091,http://localhost:3000')
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://gtalklite.ngongonaledeodath.workers.dev,http://localhost:3000,http://localhost:4091')
     .split(',')
     .map(o => o.trim());
 
