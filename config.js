@@ -43,16 +43,19 @@ const redisClient = createClient({
 });
 
 redisClient.on('error', err => {
-    console.error('Redis Error:', err);
+    console.error('Redis Error:', err.message);
 });
 
-(async () => {
-    await redisClient.connect();
-    console.log('✅ Redis Connected');
-})();
+if (process.env.REDIS_URL) {
+    redisClient.connect()
+        .then(() => console.log('✅ Redis Connected'))
+        .catch(e => console.error('Redis connect failed:', e.message));
+} else {
+    console.warn('⚠️ REDIS_URL not set. Running without Redis.');
+}
 
 // ================= MONGODB CONNECTION =================
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/gtalklite', {
+mongoose.connect(process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/gtalklite', {
     maxPoolSize: 100,
     minPoolSize: 10,
     socketTimeoutMS: 45000,
