@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GtalkLite | Dashboard Login</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        
+        .login-container {
+            background: rgba(255,255,255,0.08);
+            backdrop-filter: blur(20px);
+            border-radius: 24px;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.3);
+            width: 480px;
+            padding: 40px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .login-header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .login-header h1 {
+            background: linear-gradient(135deg, #fff, #a8c0ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+        
+        .login-header p {
+            color: rgba(255,255,255,0.6);
+            font-size: 14px;
+        }
+        
+        /* Dashboard Selector Tabs */
+        .dashboard-selector {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 25px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 50px;
+            padding: 5px;
+        }
+        
+        .dashboard-option {
+            flex: 1;
+            text-align: center;
+            padding: 12px;
+            border-radius: 40px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+            color: rgba(255,255,255,0.6);
+            background: transparent;
+            border: none;
+        }
+        
+        .dashboard-option.active {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            box-shadow: 0 4px 15px rgba(102,126,234,0.3);
+        }
+        
+        .dashboard-option:hover:not(.active) {
+            background: rgba(255,255,255,0.1);
+            color: white;
+        }
+        
+        .dashboard-info {
+            background: rgba(102,126,234,0.1);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 25px;
+            text-align: center;
+            border-left: 3px solid #667eea;
+        }
+        
+        .dashboard-info h4 {
+            color: #667eea;
+            margin-bottom: 5px;
+            font-size: 14px;
+        }
+        
+        .dashboard-info p {
+            font-size: 12px;
+            color: rgba(255,255,255,0.5);
+        }
+        
+        .input-group {
+            margin-bottom: 20px;
+        }
+        
+        .input-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: rgba(255,255,255,0.8);
+            font-weight: 500;
+            font-size: 14px;
+        }
+        
+        .input-group input {
+            width: 100%;
+            padding: 14px 16px;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 12px;
+            font-size: 14px;
+            transition: all 0.3s;
+            background: rgba(255,255,255,0.1);
+            color: white;
+        }
+        
+        .input-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            background: rgba(255,255,255,0.15);
+        }
+        
+        .input-group input::placeholder {
+            color: rgba(255,255,255,0.4);
+        }
+        
+        button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(102,126,234,0.3);
+        }
+        
+        .error-message {
+            background: rgba(239,68,68,0.2);
+            color: #f87171;
+            padding: 12px;
+            border-radius: 12px;
+            margin-top: 20px;
+            text-align: center;
+            font-size: 14px;
+            display: none;
+            border: 1px solid rgba(239,68,68,0.3);
+        }
+        
+        .info {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 12px;
+            color: rgba(255,255,255,0.4);
+        }
+        
+        .password-hint {
+            font-size: 11px;
+            color: rgba(255,255,255,0.3);
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-header">
+            <h1><i class="fas fa-chart-line"></i> GtalkLite</h1>
+            <p>Select dashboard and enter password</p>
+        </div>
+        
+        <!-- Dashboard Selector -->
+        <div class="dashboard-selector">
+            <button class="dashboard-option active" data-dashboard="admin" onclick="selectDashboard('admin')">
+                <i class="fas fa-users"></i> Admin Dashboard
+            </button>
+            <button class="dashboard-option" data-dashboard="system" onclick="selectDashboard('system')">
+                <i class="fas fa-microchip"></i> System Dashboard
+            </button>
+        </div>
+        
+        <!-- Dashboard Info -->
+        <div class="dashboard-info" id="dashboardInfo">
+            <h4><i class="fas fa-crown"></i> Admin Dashboard</h4>
+            <p>User management, broadcasts, moderation, security, analytics & audit tools</p>
+        </div>
+        
+        <div class="input-group">
+            <label>Password</label>
+            <input type="password" id="password" placeholder="Enter dashboard password" onkeypress="if(event.key==='Enter') login()">
+            <div class="password-hint" id="passwordHint">Hint: Default password is "admin0104dn"</div>
+        </div>
+        
+        <button onclick="login()">
+            <i class="fas fa-arrow-right"></i> Login →
+        </button>
+        
+        <div class="error-message" id="errorMessage"></div>
+        <div class="info">
+            <i class="fas fa-shield-alt"></i> Secure Admin Access
+        </div>
+    </div>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <script>
+        let selectedDashboard = 'admin';
+        
+        function selectDashboard(dashboard) {
+            selectedDashboard = dashboard;
+            
+            // Update active tab
+            document.querySelectorAll('.dashboard-option').forEach(opt => {
+                opt.classList.remove('active');
+            });
+            document.querySelector(`[data-dashboard="${dashboard}"]`).classList.add('active');
+            
+            // Update info panel
+            const infoDiv = document.getElementById('dashboardInfo');
+            const hintDiv = document.getElementById('passwordHint');
+            
+            if (dashboard === 'admin') {
+                infoDiv.innerHTML = `
+                    <h4><i class="fas fa-crown"></i> Admin Dashboard</h4>
+                    <p>User management, broadcasts, moderation, security, analytics & audit tools</p>
+                `;
+                hintDiv.innerHTML = "";
+            } else {
+                infoDiv.innerHTML = `
+                    <h4><i class="fas fa-microchip"></i> System Dashboard</h4>
+                    <p>Infrastructure monitoring, WebRTC stats, database metrics, AI predictions & compliance</p>
+                `;
+                hintDiv.innerHTML = "";
+            }
+        }
+        
+        async function login() {
+            const password = document.getElementById('password').value;
+            const errorDiv = document.getElementById('errorMessage');
+            
+            if (!password) {
+                errorDiv.textContent = 'Please enter password';
+                errorDiv.style.display = 'block';
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/admin/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        password: password,
+                        dashboard: selectedDashboard 
+                    })
+                });
+                
+                const data = await response.json();
+                if (data.success) {
+    localStorage.setItem('adminToken', data.token);
+    localStorage.setItem('dashboardType', selectedDashboard);
+    
+    if (selectedDashboard === 'admin') {
+        window.location.href = '/dashboard/main';
+    } else {
+        window.location.href = '/system-dashboard';
+    }
+}
+
+
+              
+                 else {
+                    errorDiv.textContent = data.message || 'Invalid password';
+                    errorDiv.style.display = 'block';
+                }
+            } catch (error) {
+                errorDiv.textContent = 'Server error. Make sure server is running.';
+                errorDiv.style.display = 'block';
+            }
+        }
+        
+        // Set default password hint on load
+        selectDashboard('admin');
+    </script>
+</body>
+</html>

@@ -1,0 +1,310 @@
+// ============================================================
+//  routes-message-actions.js  —  Reply, delete, forward, star, pin, info
+//  All endpoints live under /api/message-actions/...
+// ============================================================
+
+const express = require('express');
+const router = express.Router();
+const fs = require('fs');
+
+const config = require('./config');
+const { verifyUser } = require('./middleware');
+const { analyzeMessageContent, addLog } = require('./utils');
+const { Message, User, ModerationLog, ReadReceiptSettings } = require('./models');
+const { translateText, sendMessageNotification } = require('./services');
+
+const { io } = config;
+
+const isOid = (v) => typeof v === 'string' && /^[a-f\d]{24}$/i.test(v);
+const DELETE_EVERYONE_MS = 48 * 60 * 60 * 1000; // delete for everyone: 48 hours
+const MAX_FORWARD_CHATS = 5;
+const MAX_BATCH = 50;
+
+const cleanIds = (v) => (Array.isArray(v) ? [...new Set(v.filter(isOid))].slice(0, MAX_BATCH) : []);
+const pairQuery = (a, b) => ({ $or: [{ sender: a, receiver: b }, { sender: b, receiver: a }] });
+const emitTo = (userId, event, payload) => io.to(`user:${userId}`).emit(event, payload);
+
+// Can this user see this message? (not hidden by shadow-ban, not deleted for them)
+const canSee = (m, me) => (
+  (m.sender === me || (m.receiver === me && !m.isShadowHidden)) && !(m.deletedFor || []).includes(me)
+);
+
+const quoteOf = (m) => ({
+  messageId: String(m._id),
+  sender: m.sender,
+  text: m.isRecalled ? '' : (m.text || '').slice(0, 140),
+  kind: m.attachment && m.attachment.kind ? m.attachment.kind : 'text',
+  name: m.attachment && m.attachment.name ? m.attachment.name : undefined
+});
+
+// ---- Same checks as a normal send: receiver exists, restrictions, shadow-ban, block ----
+async function prepareSend(sender, receiver) {
+  if (!isOid(receiver) || receiver === sender) return { status: 400, error: 'Valid receiver required' };
+  const [senderUser, receiverUser] = await Promise.all([
+    User.findById(sender).select('isShadowBanned temporaryRestriction').lean(),
+    User.findById(receiver).select('isBlocked blockedUsers appSettings.translationEnabled appSettings.language').lean()
+  ]);
+  if (!receiverUser || receiverUser.isBlocked) return { status: 404, error: 'Receiver not found' };
+
+  const tr = senderUser?.temporaryRestriction;
+  if (tr?.isRestricted && tr.restrictedUntil && new Date() < new Date(tr.restrictedUntil)) {
+    return { status: 403, error: 'Account is temporarily restricted', until: tr.restrictedUntil };
+  }
+  const blockedByReceiver = (receiverUser.blockedUsers || []).some((b) => b.userId === sender);
+  return { receiverUser, hidden: !!senderUser?.isShadowBanned || blockedByReceiver };
+}
+
+// Returns true when the moderation system blocks this text
+async function isBlockedByModeration(text, sender) {
+  const results = analyzeMessageContent(text);
+  if (!results) return false;
+  let blocked = false;
+  const info = await User.findById(sender).select('fname').lean();
+  for (const r of results) {
+    const status = r.score >= 70 ? 'blocked' : 'pending';
+    if (status === 'blocked') blocked = true;
+    await ModerationLog.create({ type: r.type, content: text, userId: sender, userName: info?.fname || 'Unknown', score: r.score, matchedWords: r.matched, status });
+  }
+  return blocked;
+}
+
+async function translateFor(text, prep) {
+  if (!text || prep.hidden || !prep.receiverUser.appSettings?.translationEnabled) return null;
+  const r = await translateText(text, prep.receiverUser.appSettings.language || 'en');
+  return r.success ? r.translatedText : null;
+}
+
+// Push + normal "new message" event, then the full message (with quote / forwarded flag / attachment)
+async function finishSend(sender, receiver, message, hidden) {
+  if (hidden) return;
+  try {
+    await sendMessageNotification(sender, receiver, message, message._id, undefined);
+  } catch (e) {
+    console.error('Message notification error:', e);
+  }
+  emitTo(receiver, 'message-full', { message: message.toObject() });
+}
+
+// Delete the uploaded file only when no other message still uses it (forwards share the same file)
+async function removeFileIfUnused(url) {
+  const match = typeof url === 'string' ? /^\/uploads\/(att-[^/\\]+)$/.exec(url) : null;
+  if (!match) return;
+  const stillUsed = await Message.exists({ 'attachment.url': url, isRecalled: { $ne: true } });
+  if (!stillUsed) fs.unlink(`uploads/${match[1]}`, () => {});
+}
+
+// ================= REPLY =================
+router.post('/message-actions/reply', verifyUser, async (req, res) => {
+  try {
+    const sender = req.user.userId;
+    const { receiver, replyToId } = req.body;
+    const text = typeof req.body.text === 'string' ? req.body.text.trim().slice(0, 4000) : '';
+    if (!text) return res.status(400).json({ error: 'Text required' });
+    if (!isOid(replyToId)) return res.status(400).json({ error: 'Invalid message to reply to' });
+
+    const prep = await prepareSend(sender, receiver);
+    if (prep.error) return res.status(prep.status).json({ error: prep.error, until: prep.until });
+
+    const orig = await Message.findOne({ _id: replyToId, ...pairQuery(sender, receiver) }).lean();
+    if (!orig || !canSee(orig, sender)) return res.status(404).json({ error: 'The original message was not found' });
+
+    if (await isBlockedByModeration(text, sender)) return res.status(403).json({ error: 'Message blocked by moderation system' });
+
+    const translatedText = await translateFor(text, prep);
+    const message = await Message.create({
+      sender, receiver, text, originalText: text, translatedText,
+      replyTo: quoteOf(orig),
+      isShadowHidden: prep.hidden, readBy: [], deliveredTo: [], createdAt: new Date()
+    });
+
+    await finishSend(sender, receiver, message, prep.hidden);
+    res.json({ success: true, message });
+  } catch (error) {
+    console.error('Reply error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ================= DELETE (for me / for everyone) =================
+router.post('/message-actions/delete', verifyUser, async (req, res) => {
+  try {
+    const me = req.user.userId;
+    const ids = cleanIds(req.body.messageIds);
+    const mode = req.body.mode === 'everyone' ? 'everyone' : 'me';
+    if (!ids.length) return res.status(400).json({ error: 'No messages selected' });
+
+    const msgs = await Message.find({ _id: { $in: ids }, $or: [{ sender: me }, { receiver: me }] }).lean();
+
+    if (mode === 'me') {
+      await Message.updateMany({ _id: { $in: msgs.map((m) => m._id) } }, { $addToSet: { deletedFor: me } });
+      return res.json({ success: true, deleted: msgs.map((m) => String(m._id)) });
+    }
+
+    const deleted = [];
+    let skipped = 0;
+    for (const m of msgs) {
+      const tooOld = Date.now() - new Date(m.createdAt).getTime() > DELETE_EVERYONE_MS;
+      if (m.sender !== me || m.isRecalled || tooOld) { skipped += 1; continue; }
+
+      await Message.updateOne(
+        { _id: m._id },
+        {
+          $set: { isRecalled: true, recalledAt: new Date(), text: '', originalText: '', translatedText: null, isPinned: false },
+          $unset: { attachment: 1, replyTo: 1 }
+        }
+      );
+      deleted.push(String(m._id));
+      const payload = { messageId: String(m._id), recalledBy: me, recalledAt: new Date() };
+      emitTo(me, 'message-recalled', payload);
+      if (!m.isShadowHidden) emitTo(m.receiver, 'message-recalled', payload);
+      if (m.isPinned) {
+        emitTo(me, 'message-pinned', { withUser: m.receiver, message: null });
+        if (!m.isShadowHidden) emitTo(m.receiver, 'message-pinned', { withUser: me, message: null });
+      }
+      if (m.attachment && m.attachment.url) await removeFileIfUnused(m.attachment.url);
+    }
+    res.json({ success: true, deleted, skipped });
+  } catch (error) {
+    console.error('Delete messages error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ================= FORWARD =================
+router.post('/message-actions/forward', verifyUser, async (req, res) => {
+  try {
+    const me = req.user.userId;
+    const ids = cleanIds(req.body.messageIds);
+    const receivers = [...new Set(Array.isArray(req.body.receivers) ? req.body.receivers.filter(isOid) : [])];
+    if (!ids.length || !receivers.length) return res.status(400).json({ error: 'Choose messages and chats' });
+    if (receivers.length > MAX_FORWARD_CHATS) return res.status(400).json({ error: `You can forward to up to ${MAX_FORWARD_CHATS} chats` });
+
+    const found = await Message.find({ _id: { $in: ids }, $or: [{ sender: me }, { receiver: me }] }).sort({ createdAt: 1 }).lean();
+    const allowed = found.filter((m) => canSee(m, me) && !m.isRecalled);
+    if (!allowed.length) return res.status(404).json({ error: 'Messages not found' });
+
+    const created = [];
+    for (const receiver of receivers) {
+      const prep = await prepareSend(me, receiver);
+      if (prep.error) continue;
+      for (const m of allowed) {
+        if (m.text && await isBlockedByModeration(m.text, me)) continue;
+        const translatedText = await translateFor(m.text, prep);
+        const message = await Message.create({
+          sender: me, receiver, text: m.text || '', originalText: m.text || '', translatedText,
+          attachment: m.attachment || undefined,
+          forwarded: true,
+          isShadowHidden: prep.hidden, readBy: [], deliveredTo: [], createdAt: new Date()
+        });
+        await finishSend(me, receiver, message, prep.hidden);
+        created.push(message);
+      }
+    }
+    if (!created.length) return res.status(400).json({ error: 'Could not forward to the chosen chats' });
+    addLog(`↪️ ${created.length} message(s) forwarded by ${me}`, 'info');
+    res.json({ success: true, messages: created, count: created.length });
+  } catch (error) {
+    console.error('Forward error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ================= STAR (private to me) =================
+router.post('/message-actions/star', verifyUser, async (req, res) => {
+  try {
+    const me = req.user.userId;
+    const ids = cleanIds(req.body.messageIds);
+    if (!ids.length) return res.status(400).json({ error: 'No messages selected' });
+    const starred = req.body.starred === true;
+    await Message.updateMany(
+      { _id: { $in: ids }, $or: [{ sender: me }, { receiver: me, isShadowHidden: { $ne: true } }] },
+      starred ? { $addToSet: { starredBy: me } } : { $pull: { starredBy: me } }
+    );
+    res.json({ success: true, starred });
+  } catch (error) {
+    console.error('Star error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ================= PIN (one pinned message per chat, both people see it) =================
+router.post('/message-actions/pin', verifyUser, async (req, res) => {
+  try {
+    const me = req.user.userId;
+    const { messageId } = req.body;
+    const pin = req.body.pinned === true;
+    if (!isOid(messageId)) return res.status(400).json({ error: 'Invalid message' });
+
+    const msg = await Message.findById(messageId);
+    if (!msg || (msg.sender !== me && msg.receiver !== me) || !canSee(msg, me)) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    if (msg.isRecalled) return res.status(400).json({ error: 'Deleted messages cannot be pinned' });
+
+    const other = msg.sender === me ? msg.receiver : msg.sender;
+    if (pin) {
+      await Message.updateMany({ ...pairQuery(me, other), isPinned: true }, { $set: { isPinned: false } });
+      msg.isPinned = true;
+      msg.pinnedAt = new Date();
+      msg.pinnedBy = me;
+    } else {
+      msg.isPinned = false;
+    }
+    await msg.save();
+
+    const payload = pin ? msg.toObject() : null;
+    emitTo(me, 'message-pinned', { withUser: other, message: payload });
+    if (!msg.isShadowHidden) emitTo(other, 'message-pinned', { withUser: me, message: payload });
+    res.json({ success: true, message: payload });
+  } catch (error) {
+    console.error('Pin error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get('/message-actions/pinned/:otherId', verifyUser, async (req, res) => {
+  try {
+    const me = req.user.userId;
+    const { otherId } = req.params;
+    if (!isOid(otherId)) return res.status(400).json({ error: 'Invalid user' });
+    const msg = await Message.findOne({ ...pairQuery(me, otherId), isPinned: true, isRecalled: { $ne: true } })
+      .sort({ pinnedAt: -1 }).lean();
+    res.json({ success: true, message: msg && canSee(msg, me) ? msg : null });
+  } catch (error) {
+    console.error('Get pinned error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ================= MESSAGE INFO (my own messages only) =================
+router.get('/message-actions/info/:messageId', verifyUser, async (req, res) => {
+  try {
+    const me = req.user.userId;
+    const { messageId } = req.params;
+    if (!isOid(messageId)) return res.status(400).json({ error: 'Invalid message' });
+
+    const msg = await Message.findById(messageId).lean();
+    if (!msg) return res.status(404).json({ error: 'Message not found' });
+    if (msg.sender !== me) return res.status(403).json({ error: 'You can only see info for your own messages' });
+
+    const other = msg.receiver;
+    const settings = await ReadReceiptSettings.findOne({ userId: other }).lean();
+    const hideReads = settings && settings.readReceipts === false;
+
+    const read = hideReads ? null : (msg.readBy || []).find((r) => r.userId === other);
+    const delivered = (msg.deliveredTo || []).find((d) => d.userId === other);
+    res.json({
+      success: true,
+      info: {
+        sentAt: msg.createdAt,
+        deliveredAt: (delivered && delivered.deliveredAt) || (read && read.readAt) || null,
+        readAt: (read && read.readAt) || null
+      }
+    });
+  } catch (error) {
+    console.error('Message info error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+module.exports = router;

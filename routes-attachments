@@ -1,0 +1,169 @@
+// ============================================================
+//  routes-attachments.js  —  Photos, videos and documents in chats
+//  Endpoint: POST /api/messages/send-attachment  (multipart: file, receiver, text?)
+// ============================================================
+
+const express = require('express');
+const router = express.Router();
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
+
+const config = require('./config');
+const { verifyUser } = require('./middleware');
+const { analyzeMessageContent, addLog } = require('./utils');
+const { Message, User, ModerationLog } = require('./models');
+const { translateText, sendMessageNotification } = require('./services');
+
+const { io } = config;
+
+const UPLOAD_DIR = 'uploads'; // same folder that is already served at /uploads
+const MAX_FILE = 25 * 1024 * 1024; // 25 MB (the app uses the same limit)
+const isOid = (v) => typeof v === 'string' && /^[a-f\d]{24}$/i.test(v);
+
+// ---- Allowed types. The stored extension comes from THIS list, never from the user's file name,
+// ---- so nobody can upload an .html/.svg/.js file and have it served from our domain.
+const MIME_EXT = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+  'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/3gpp': '3gp',
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'text/plain': 'txt', 'text/csv': 'csv', 'application/rtf': 'rtf', 'text/rtf': 'rtf',
+  'application/zip': 'zip', 'application/x-zip-compressed': 'zip',
+  'application/vnd.rar': 'rar', 'application/x-rar-compressed': 'rar'
+};
+// Some phones send documents as application/octet-stream: accept only these extensions then
+const DOC_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf', 'zip', 'rar']);
+const IMAGE_EXTS = new Set(['jpg', 'png', 'webp', 'gif']);
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', '3gp']);
+
+function pickExt(file) {
+  const mime = (file.mimetype || '').toLowerCase();
+  if (MIME_EXT[mime]) return MIME_EXT[mime];
+  if (!mime || mime === 'application/octet-stream') {
+    const ext = path.extname(file.originalname || '').slice(1).toLowerCase();
+    if (DOC_EXTS.has(ext)) return ext;
+  }
+  return null;
+}
+const kindOfExt = (ext) => (IMAGE_EXTS.has(ext) ? 'image' : VIDEO_EXTS.has(ext) ? 'video' : 'document');
+
+// Multer sends file names as latin1; turn them back into UTF-8 and keep only safe characters
+function cleanName(original = '') {
+  let name = original;
+  try { name = Buffer.from(original, 'latin1').toString('utf8'); } catch { /* keep as is */ }
+  return path.basename(name).replace(/[^\p{L}\p{N}._ ()-]/gu, '_').slice(0, 120) || 'file';
+}
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+    filename: (req, file, cb) => {
+      const ext = pickExt(file);
+      if (!ext) return cb(new Error('This file type is not allowed'));
+      cb(null, `att-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`);
+    }
+  }),
+  limits: { fileSize: MAX_FILE, files: 1 },
+  fileFilter: (req, file, cb) => (pickExt(file) ? cb(null, true) : cb(new Error('This file type is not allowed')))
+});
+
+router.post('/messages/send-attachment', verifyUser, (req, res, next) => {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File must be under 25 MB' : err.message });
+    }
+    next();
+  });
+}, async (req, res) => {
+  const file = req.file;
+  const drop = () => { if (file) fs.unlink(file.path, () => {}); };
+  try {
+    const sender = req.user.userId;
+    const { receiver, chatId } = req.body;
+    const text = typeof req.body.text === 'string' ? req.body.text.trim().slice(0, 1000) : '';
+
+    if (!file) return res.status(400).json({ error: 'Please choose a file' });
+    if (!isOid(receiver)) { drop(); return res.status(400).json({ error: 'Valid receiver required' }); }
+    if (sender === receiver) { drop(); return res.status(400).json({ error: 'Cannot send to yourself' }); }
+
+    const [senderUser, receiverUser] = await Promise.all([
+      User.findById(sender).select('isShadowBanned temporaryRestriction').lean(),
+      User.findById(receiver).select('isBlocked blockedUsers appSettings.translationEnabled appSettings.language').lean()
+    ]);
+    if (!receiverUser || receiverUser.isBlocked) { drop(); return res.status(404).json({ error: 'Receiver not found' }); }
+
+    // Restriction check
+    const tr = senderUser?.temporaryRestriction;
+    if (tr?.isRestricted && tr.restrictedUntil && new Date() < new Date(tr.restrictedUntil)) {
+      drop();
+      return res.status(403).json({ error: 'Account is temporarily restricted', until: tr.restrictedUntil });
+    }
+
+    // Moderation (caption only)
+    if (text) {
+      const results = analyzeMessageContent(text);
+      let blocked = false;
+      if (results) {
+        const info = await User.findById(sender).select('fname').lean();
+        for (const r of results) {
+          const status = r.score >= 70 ? 'blocked' : 'pending';
+          if (status === 'blocked') blocked = true;
+          await ModerationLog.create({ type: r.type, content: text, userId: sender, userName: info?.fname || 'Unknown', score: r.score, matchedWords: r.matched, status });
+        }
+      }
+      if (blocked) { drop(); return res.status(403).json({ error: 'Message blocked by moderation system' }); }
+    }
+
+    // Shadow-banned, or blocked by the receiver: the message stays visible to the sender only
+    const blockedByReceiver = (receiverUser.blockedUsers || []).some((b) => b.userId === sender);
+    const hidden = !!senderUser?.isShadowBanned || blockedByReceiver;
+
+    let translatedText = null;
+    if (text && !hidden && receiverUser.appSettings?.translationEnabled) {
+      const r = await translateText(text, receiverUser.appSettings.language || 'en');
+      if (r.success) translatedText = r.translatedText;
+    }
+
+    const ext = path.extname(file.filename).slice(1).toLowerCase();
+    const message = await Message.create({
+      sender, receiver, text, originalText: text, translatedText,
+      attachment: {
+        kind: kindOfExt(ext),
+        url: `/uploads/${file.filename}`,
+        name: cleanName(file.originalname),
+        size: file.size,
+        mime: file.mimetype
+      },
+      isShadowHidden: hidden, readBy: [], deliveredTo: [], createdAt: new Date()
+    });
+
+    if (hidden) return res.json({ success: true, message });
+
+    // Push notification + the normal "new message" event
+    try {
+      await sendMessageNotification(sender, receiver, message, message._id, chatId);
+    } catch (e) {
+      console.error('Attachment notification error:', e);
+    }
+    // The full message (with its attachment) for the receiver's open chat
+    io.to(`user:${receiver}`).emit('message-attachment', { message: message.toObject() });
+
+    addLog(`📎 Attachment ${message._id} (${kindOfExt(ext)}) ${sender} -> ${receiver}`, 'info');
+    res.json({ success: true, message });
+  } catch (error) {
+    drop();
+    console.error('Send attachment error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+module.exports = router;
