@@ -118,13 +118,16 @@ router.post('/request-otp', async (req, res) => {
        
 
 
-try {
-    await sendSms(cleanPhone, `GtalkLite code: ${otp}. Expires in 3 minutes.`);
-} catch (e) {
-    console.error('SMS error:', e.message);
-    return res.status(502).json({ success: false, message: 'Could not send OTP. Try again.' });
+if (process.env.AT_API_KEY) {
+    try {
+        await sendSms(cleanPhone, `GtalkLite code: ${otp}. Expires in 3 minutes.`);
+    } catch (e) {
+        console.error('SMS error:', e.message);
+        return res.status(502).json({ success: false, message: 'Could not send OTP. Try again.' });
+    }
+} else {
+    console.log('DEV OTP for', cleanPhone, ':', otp);
 }
-
 
         res.json({ success: true, message: "OTP sent successfully", expiresIn: 180, attemptsLeft: Math.max(0, 2 - requestCount) });
     } catch (err) {
