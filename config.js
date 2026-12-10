@@ -322,7 +322,10 @@ app.use(cookieParser());
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', (req, res) => {
-    res.redirect(302, `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/gtalklite${req.path}`);
+    const ext = path.extname(req.path).slice(1).toLowerCase();
+    const isMedia = ['mp4', 'webm', 'mov', 'avi', 'mkv', '3gp', 'mp3', 'wav', 'ogg', 'm4a', 'aac'].includes(ext);
+    const type = isMedia ? 'video' : 'image';
+    res.redirect(302, `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/${type}/upload/gtalklite${req.path}`);
 });
 app.use('/broadcast_uploads', express.static('broadcast_uploads'));
 app.use('/secure_stego_uploads', express.static('secure_stego_uploads'))
