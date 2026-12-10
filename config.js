@@ -247,7 +247,7 @@ const cloudStorage = {
     },
     _removeFile(req, file, cb) { cb(null); }
 };
-const upload = multer({ storage: cloudStorage, limits: { fileSize: 5 * 1024 * 1024 } });
+const upload = multer({ storage: cloudStorage, limits: { fileSize: 10 * 1024 * 1024 } });
 
 
 
