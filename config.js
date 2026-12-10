@@ -226,14 +226,35 @@ uploadDirs.forEach(dir => {
 
 // ================= MULTER SETUP =================
 // General upload
-const storage = multer.diskStorage({
-    destination: function(req, file, cb) { cb(null, 'uploads/'); },
-    filename: function(req, file, cb) {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, uniqueSuffix + '-' + file.originalname);
-    }
+const cloudinary = require('cloudinary').v2;
+cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET
 });
-const upload = multer({ storage: storage, limits: { fileSize: 5 * 1024 * 1024 } });
+
+const cloudStorage = {
+    _handleFile(req, file, cb) {
+        const publicId = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        const stream = cloudinary.uploader.upload_stream(
+            { public_id: publicId, resource_type: 'auto', folder: 'gtalklite' },
+            (err, result) => {
+                if (err) return cb(err);
+                cb(null, { filename: `${publicId}.${result.format || 'jpg'}`, size: result.bytes });
+            }
+        );
+        file.stream.pipe(stream);
+    },
+    _removeFile(req, file, cb) { cb(null); }
+};
+const upload = multer({ storage: cloudStorage, limits: { fileSize: 5 * 1024 * 1024 } });
+
+
+
+
+
+
+
 
 // Broadcast upload
 const broadcastStorage = multer.diskStorage({
@@ -299,9 +320,11 @@ app.use(express.json({ limit: '50mb' }));
 app.use(cookieParser());
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static('uploads'));
+app.use('/uploads', (req, res) => {
+    res.redirect(302, `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/gtalklite${req.path}`);
+});
 app.use('/broadcast_uploads', express.static('broadcast_uploads'));
-app.use('/secure_stego_uploads', express.static('secure_stego_uploads'));
+app.use('/secure_stego_uploads', express.static('secure_stego_uploads'))
 
 
 
