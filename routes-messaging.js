@@ -579,14 +579,10 @@ const STATUS_MIME = {
     'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov'
 };
 const statusUpload = multerLib({
-    storage: multerLib.diskStorage({
-        destination: (req, file, cb) => cb(null, 'uploads/'),
-        filename: (req, file, cb) => cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}.${STATUS_MIME[file.mimetype] || 'bin'}`)
-    }),
+    storage: require('./cloud')(STATUS_MIME),
     limits: { fileSize: 30 * 1024 * 1024 },
     fileFilter: (req, file, cb) => (STATUS_MIME[file.mimetype] ? cb(null, true) : cb(new Error('Choose a photo or a video')))
 });
-
 
 
 
@@ -1183,10 +1179,7 @@ function groupUpload(req, res, next) {
 
 // Viambatisho: aina chache zinazoruhusiwa; jina la faili linatengenezwa na server (kuzuia XSS)
 const groupFileUpload = multer({
-    storage: multer.diskStorage({
-        destination: (req, file, cb) => cb(null, 'uploads/'),
-        filename: (req, file, cb) => cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}.${MIME_EXT[file.mimetype] || 'bin'}`)
-    }),
+    storage: require('./cloud')(MIME_EXT),
     limits: { fileSize: 25 * 1024 * 1024 },
     fileFilter: (req, file, cb) => (MIME_EXT[file.mimetype] ? cb(null, true) : cb(new Error('This file type is not allowed')))
 });
