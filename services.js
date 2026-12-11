@@ -6,6 +6,8 @@
 const fs = require('fs');
 
 const config = require('./config');
+const { normalizeSlang } = require('./slang');
+
 const { addLog } = require('./utils');
 
 // ================= CLAMAV MALWARE SCANNER INIT =================
@@ -86,7 +88,8 @@ async function translateText(text, targetLang, sourceLang = 'auto') {
     translationState.inFlight++;
     const startTime = Date.now();
     try {
-        const result = await translate(text, { to: targetLang, from: sourceLang });
+               const input = ['auto', 'sw'].includes(sourceLang) ? normalizeSlang(text) : text;
+        const result = await translate(input, { to: targetLang, from: sourceLang });
         const duration = Date.now() - startTime;
         translationState.latencies.push(duration);
         if (translationState.latencies.length > 200) translationState.latencies.shift();
