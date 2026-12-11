@@ -10,6 +10,13 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 
+const cloudinary = require('cloudinary').v2;
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET
+});
+
 const config = require('./config');
 const { verifyUser } = require('./middleware');
 const { analyzeMessageContent, addLog } = require('./utils');
@@ -18,7 +25,7 @@ const { translateText, sendMessageNotification } = require('./services');
 
 const { io } = config;
 
-const UPLOAD_DIR = 'uploads'; // same folder that is already served at /uploads
+
 const MAX_FILE = 25 * 1024 * 1024; // 25 MB (the app uses the same limit)
 const isOid = (v) => typeof v === 'string' && /^[a-f\d]{24}$/i.test(v);
 
@@ -61,20 +68,29 @@ function cleanName(original = '') {
   return path.basename(name).replace(/[^\p{L}\p{N}._ ()-]/gu, '_').slice(0, 120) || 'file';
 }
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, cb) => cb(null, UPLOAD_DIR),
-    filename: (req, file, cb) => {
-      const ext = pickExt(file);
-      if (!ext) return cb(new Error('This file type is not allowed'));
-      cb(null, `att-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`);
-    }
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE, files: 1 },
   fileFilter: (req, file, cb) => (pickExt(file) ? cb(null, true) : cb(new Error('This file type is not allowed')))
 });
+
+function uploadToCloudinary(file, ext, kind) {
+  const base = `att-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'gtalklite',
+        resource_type: kind === 'document' ? 'raw' : kind,
+        public_id: kind === 'document' ? `${base}.${ext}` : base,
+        overwrite: false
+      },
+      (err, result) => (err ? reject(err) : resolve(result))
+    );
+    stream.end(file.buffer);
+  });
+}
 
 router.post('/messages/send-attachment', verifyUser, (req, res, next) => {
   upload.single('file')(req, res, (err) => {
@@ -85,7 +101,7 @@ router.post('/messages/send-attachment', verifyUser, (req, res, next) => {
   });
 }, async (req, res) => {
   const file = req.file;
-  const drop = () => { if (file) fs.unlink(file.path, () => {}); };
+ const drop = () => {};
   try {
     const sender = req.user.userId;
     const { receiver, chatId } = req.body;
@@ -133,12 +149,22 @@ router.post('/messages/send-attachment', verifyUser, (req, res, next) => {
       if (r.success) translatedText = r.translatedText;
     }
 
-    const ext = path.extname(file.filename).slice(1).toLowerCase();
+    const ext = pickExt(file);
+const kind = kindOfExt(ext);
+
+let uploaded;
+try {
+  uploaded = await uploadToCloudinary(file, ext, kind);
+} catch (e) {
+  console.error('Cloudinary upload error:', e);
+  return res.status(502).json({ error: 'Upload failed, try again' });
+}
+
     const message = await Message.create({
       sender, receiver, text, originalText: text, translatedText,
       attachment: {
-        kind: kindOfExt(ext),
-        url: `/uploads/${file.filename}`,
+       kind,
+url: uploaded.secure_url,
         name: cleanName(file.originalname),
         size: file.size,
         mime: file.mimetype
@@ -157,7 +183,7 @@ router.post('/messages/send-attachment', verifyUser, (req, res, next) => {
     // The full message (with its attachment) for the receiver's open chat
     io.to(`user:${receiver}`).emit('message-attachment', { message: message.toObject() });
 
-    addLog(`📎 Attachment ${message._id} (${kindOfExt(ext)}) ${sender} -> ${receiver}`, 'info');
+addLog(`📎 Attachment ${message._id} (${kind}) ${sender} -> ${receiver}`, 'info');
     res.json({ success: true, message });
   } catch (error) {
     drop();
