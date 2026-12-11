@@ -692,7 +692,9 @@ router.get('/status/feed', verifyUser, async (req, res) => {
         const received = new Set(receivedFrom);
         const mutual = sentTo.filter(id => received.has(id));
         const iBlocked = new Set((meUser?.blockedUsers || []).map(b => b.userId));
-        const candidates = [...new Set([...owners, ...mutual])].filter(id => id !== me && isOid(id) && !iBlocked.has(id));
+        const tagged = await StatusShare.find({ 'mentions.id': me }).select('statusId').lean();
+        const taggers = await StatusUpdate.distinct('userId', { _id: { $in: tagged.map((t) => t.statusId) } });
+        const candidates = [...new Set([...owners, ...mutual, ...taggers])].filter(id => id !== me && isOid(id) && !iBlocked.has(id));
         if (!candidates.length) return res.json({ success: true, groups: [] });
 
         const posters = await User.find({
