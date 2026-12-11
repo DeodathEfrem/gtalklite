@@ -541,6 +541,41 @@ router.post('/calls/delete', verifyUser, async (req, res) => {
 
 
 // ================= STATUS (stories za saa 24) =================
+const mongooseLib = require('mongoose');
+const StatusShare = mongooseLib.models.StatusShare || mongooseLib.model('StatusShare', new mongooseLib.Schema({
+    statusId: { type: String, index: true },
+    audience: [String],
+    mentions: [{ _id: false, id: String, name: String }],
+    createdAt: { type: Date, default: Date.now, expires: 86400 }
+}));
+const idList = (raw, max) => {
+    try { return [...new Set(JSON.parse(raw || '[]'))].filter(isOid).slice(0, max); } catch { return []; }
+};
+async function sharesFor(list) {
+    const rows = await StatusShare.find({ statusId: { $in: list.map((s) => String(s._id)) } }).lean();
+    return new Map(rows.map((r) => [r.statusId, r]));
+}
+const canSee = (share, me) => !share || !share.audience.length || share.audience.includes(me);
+
+async function saveShare(req, s) {
+    try {
+        const me = req.user.userId;
+        const picked = idList(req.body.audience, 200);
+        const wanted = idList(req.body.mentions, 10).filter((id) => id !== me);
+        if (!picked.length && !wanted.length) return;
+        const users = await User.find({ _id: { $in: wanted }, isBlocked: false, 'blockedUsers.userId': { $ne: me } }).select('fname').lean();
+        const mentions = users.map((u) => ({ id: String(u._id), name: u.fname || 'Friend' }));
+        const audience = picked.length ? [...new Set([...picked, ...mentions.map((m) => m.id)])] : [];
+        await StatusShare.create({ statusId: String(s._id), audience, mentions });
+        for (const m of mentions) {
+            const text = '📣 I mentioned you in my status';
+            const message = await Message.create({ sender: me, receiver: m.id, text, originalText: text, readBy: [], deliveredTo: [], createdAt: new Date() });
+            await sendMessageNotification(me, m.id, message, message._id);
+            push.notifyMessage(me, m.id, message).catch(() => {});
+        }
+    } catch (e) { console.error('Status share error:', e); }
+}
+
 const { StatusUpdate, ContactSync } = require('./models');
 const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
 const STATUS_COLORS = ['#0B1F4B', '#2563eb', '#1e40af', '#0e7490', '#7c3aed', '#be185d', '#b45309', '#15803d'];
@@ -636,6 +671,7 @@ if (type === 'video' && (!file || !file.mimetype.startsWith('video/'))) {
             mediaFilename: type !== 'text' ? file.filename : null,
             expiresAt: new Date(Date.now() + STATUS_TTL_MS)
         });
+        await saveShare(req, s);
         res.json({ success: true, status: statusDto(s, me) });
     } catch (err) {
         drop();
@@ -663,12 +699,14 @@ router.get('/status/feed', verifyUser, async (req, res) => {
             _id: { $in: candidates }, isBlocked: false, isShadowBanned: { $ne: true }, 'blockedUsers.userId': { $ne: me }
         }).select('fname lastname photo').lean();
         const ids = posters.map(u => u._id.toString());
-        const updates = await StatusUpdate.find({ userId: { $in: ids }, expiresAt: { $gt: new Date() } }).sort({ createdAt: 1 }).lean();
+        const all = await StatusUpdate.find({ userId: { $in: ids }, expiresAt: { $gt: new Date() } }).sort({ createdAt: 1 }).lean();
+        const shares = await sharesFor(all);
+        const updates = all.filter((s) => canSee(shares.get(String(s._id)), me));
 
         const byUser = new Map();
         for (const s of updates) {
             if (!byUser.has(s.userId)) byUser.set(s.userId, []);
-            byUser.get(s.userId).push(statusDto(s, me));
+            byUser.get(s.userId).push({ ...statusDto(s, me), mentions: shares.get(String(s._id))?.mentions || [] });
         }
         const groups = posters
             .filter(u => byUser.has(u._id.toString()))
@@ -693,6 +731,7 @@ router.get('/status/mine', verifyUser, async (req, res) => {
     try {
         const me = req.user.userId;
         const list = await StatusUpdate.find({ userId: me, expiresAt: { $gt: new Date() } }).sort({ createdAt: 1 }).lean();
+        const shares = await sharesFor(list);
         const viewerIds = [...new Set(list.flatMap(s => (s.viewers || []).map(v => v.userId)))].filter(isOid);
         const users = await User.find({ _id: { $in: viewerIds } }).select('fname lastname photo').lean();
         const byId = new Map(users.map(u => [u._id.toString(), u]));
@@ -702,7 +741,7 @@ router.get('/status/mine', verifyUser, async (req, res) => {
                 .map(v => { const u = byId.get(v.userId); return u ? { viewedAt: v.viewedAt, liked: !!v.liked, user: userDto(u) } : null;  })
                 .filter(Boolean)
                 .sort((a, b) => new Date(b.viewedAt) - new Date(a.viewedAt));
-            return { ...statusDto(s, me), viewers, viewCount: viewers.length };
+            return { ...statusDto(s, me), mentions: shares.get(String(s._id))?.mentions || [], viewers, viewCount: viewers.length };
         });
         res.json({ success: true, updates });
     } catch (err) {
@@ -2714,7 +2753,7 @@ const PREF_ENUM = {
     appFontSize: ['small', 'default', 'large', 'xlarge'],
     bubbleStyle: ['rounded', 'soft', 'classic', 'flat', 'outline'],
       timeFormat: ['auto', '12', '24'],
-    appLang: ['en', 'sw'],
+        appLang: ['en', 'sw', 'fr', 'ar', 'es', 'pt', 'de', 'zh', 'hi', 'ru'],
 };
 const HEX6 = /^#[0-9a-f]{6}$/i;
 
