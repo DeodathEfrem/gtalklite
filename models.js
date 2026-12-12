@@ -234,7 +234,7 @@ const UserSchema = new mongoose.Schema({
         expiresAt: { type: Date }
     },
 
-    referralCode: { type: String, unique: true },
+        referralCode: { type: String, default: undefined, index: { unique: true, partialFilterExpression: { referralCode: { $type: 'string' } } } },
     referredBy: { type: String },
     referrals: { type: Number, default: 0 },
 
