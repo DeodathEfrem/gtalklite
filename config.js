@@ -102,7 +102,10 @@ mongoose.plugin(function(schema) {
             const duration = Date.now() - this._queryStartTime;
             dbQueryState.samples.push({ ts: Date.now(), duration });
             if (dbQueryState.samples.length > 3000) dbQueryState.samples.shift();
-            if (duration > SLOW_QUERY_THRESHOLD_MS) dbQueryState.slowQueryCount++;
+            if (duration > SLOW_QUERY_THRESHOLD_MS) {
+    dbQueryState.slowQueryCount++;
+    console.warn(`🐢 Slow query: ${this.model?.modelName || this._model?.modelName || '?'}.${this.op || 'aggregate'} ${duration}ms`);
+}
         }
         if (typeof next === 'function') next();
     });
