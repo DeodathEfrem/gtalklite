@@ -13,7 +13,7 @@ const { sanitizeInput, escapeRegex, addLog, logAdminActivity, recentLogs, adminA
 const { 
     User, Message, Broadcast, BroadcastMedia, Room, Call, ModerationLog, 
     SpamLog, SuspiciousLog, DeletedMessage, FeatureFlag, AuditLog, 
-    DataRequest, SystemConfig, IPLog, OtpRequest
+       DataRequest, SystemConfig, IPLog, OtpRequest, SupportReport
 } = require('./models');
 const { userSocketsMap, onlineUsersMap, typingUsers } = require('./sockets');
 const { sendPushNotification, sendBroadcastNotification, dashboardCacheState, invalidateDashboardCache } = require('./services');
@@ -394,6 +394,48 @@ router.post('/moderation/:id/action', verifyAdmin, async (req, res) => {
         res.json({ success: true, item });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
+
+
+// ================= SUPPORT REPORTS ("Report a problem") =================
+router.get('/admin/support-reports', verifyAdmin, async (req, res) => {
+    try {
+        const pending = await SupportReport.countDocuments({ status: { $ne: 'resolved' } });
+        if (req.query.countOnly) return res.json({ success: true, pending });
+
+        const filter = req.query.status === 'resolved' ? { status: 'resolved' } : { status: { $ne: 'resolved' } };
+        const reports = await SupportReport.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+
+        const ids = [...new Set(reports.map(r => String(r.userId)).filter(id => mongoose.Types.ObjectId.isValid(id)))];
+        const users = ids.length ? await User.find({ _id: { $in: ids } }).select('fname phoneNumber').lean() : [];
+        const byId = {};
+        users.forEach(u => { byId[u._id.toString()] = u; });
+
+        res.json({
+            success: true,
+            pending,
+            reports: reports.map(r => {
+                const u = byId[String(r.userId)];
+                return { ...r, userName: u ? (u.fname || u.phoneNumber) : 'Unknown', userPhone: u ? u.phoneNumber : '' };
+            })
+        });
+    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+router.post('/admin/support-reports/:id/resolve', verifyAdmin, async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid report ID' });
+        const r = await SupportReport.findByIdAndUpdate(
+            req.params.id,
+            { status: 'resolved', resolvedBy: req.admin?.username || 'Admin', resolvedAt: new Date() },
+            { new: true }
+        );
+        if (!r) return res.status(404).json({ success: false, error: 'Report not found' });
+        await AuditLog.create({ action: 'RESOLVE_SUPPORT_REPORT', adminId: req.admin?.id, adminName: req.admin?.username || 'Admin', targetUserId: String(r.userId), details: { reportId: r._id }, ip: req.ip });
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+
 
 // ================= CALL MANAGEMENT =================
 router.get('/admin/calls/live', verifyAdmin, async (req, res) => {

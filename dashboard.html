@@ -859,6 +859,10 @@ function showSection(sectionId, tabElement) {
 if (sectionId === 'admin-tools') {
                 loadAdminToolsLogs();
             }
+            if (sectionId === 'support-section') {
+                loadSupportReports();
+            }
+
             if (sectionId === 'calls-section') {
                 loadCallsStats();
                 showCallsView('live', document.querySelector('#calls-section .nav-tab[data-callview=live]'));
@@ -1408,9 +1412,9 @@ if (sectionId === 'admin-tools') {
 <button class="nav-tab" data-section="secure-stego-section" onclick="showSection('secure-stego-section', this)"><i class="fas fa-user-secret"></i> Secure Stego</button>
 <button class="nav-tab" data-section="calls-section" onclick="showSection('calls-section', this)"><i class="fas fa-phone-alt"></i> Calls</button>
 
-        <button class="nav-tab" data-section="admin-tools" onclick="showSection('admin-tools', this)"><i class="fas fa-tools"></i> Admin Tools</button>
+           <button class="nav-tab" data-section="admin-tools" onclick="showSection('admin-tools', this)"><i class="fas fa-tools"></i> Admin Tools</button>
+        <button class="nav-tab" data-section="support-section" onclick="showSection('support-section', this)"><i class="fas fa-life-ring"></i> Support <span id="supportBadge" class="badge badge-danger" style="display:none;margin-left:4px;">0</span></button>
     </div>
-    
     <!-- USER MANAGEMENT SECTION -->
     <div id="user-management" class="section active-section">
         <div class="stats-container">
@@ -1920,6 +1924,26 @@ if (sectionId === 'admin-tools') {
         </div>
     </div>
     
+
+    <!-- SUPPORT SECTION -->
+    <div id="support-section" class="section">
+        <div class="filter-bar">
+            <select id="supportFilter" onchange="loadSupportReports()">
+                <option value="new" style="background:#1a1a2e;color:#fff;">Open reports</option>
+                <option value="resolved" style="background:#1a1a2e;color:#fff;">Resolved</option>
+            </select>
+            <button onclick="loadSupportReports()"><i class="fas fa-sync-alt"></i> Refresh</button>
+            <span style="color:var(--text-secondary);font-size:13px;"><span id="supportPending">0</span> open</span>
+        </div>
+        <div class="data-table-container">
+            <table class="data-table">
+                <thead><tr><th>User</th><th>Report</th><th>App / Browser</th><th>Time</th><th>Action</th></tr></thead>
+                <tbody id="supportReportsBody"><tr><td colspan="5" class="loading">Loading...</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+
     <div class="refresh-info" style="text-align:center;padding:20px;color:var(--text-muted);font-size:12px;">
         <i class="fas fa-sync-alt"></i> LIVE UPDATES | Last updated: <span id="lastUpdate">-</span>
     </div>
@@ -4471,6 +4495,57 @@ function openTempRestrictForUser(userId) {
         }
         
 
+// ================= SUPPORT REPORTS =================
+function updateSupportBadge(n) {
+    const b = document.getElementById('supportBadge');
+    const p = document.getElementById('supportPending');
+    if (p) p.textContent = n;
+    if (!b) return;
+    b.textContent = n;
+    b.style.display = n > 0 ? 'inline-block' : 'none';
+}
+
+async function refreshSupportBadge() {
+    try {
+        const { ok, data } = await callApi('/api/admin/support-reports?countOnly=1');
+        if (ok && data.success) updateSupportBadge(data.pending);
+    } catch (e) { /* kimya */ }
+}
+
+async function loadSupportReports() {
+    const tbody = document.getElementById('supportReportsBody');
+    const status = document.getElementById('supportFilter').value;
+    tbody.innerHTML = '<tr><td colspan="5" class="loading">Loading...</td></tr>';
+    try {
+        const { ok, data } = await callApi(`/api/admin/support-reports?status=${status}`);
+        if (!ok || !data.success) { tbody.innerHTML = `<tr><td colspan="5" class="loading">❌ ${esc(data.error || 'Failed to load')}</td></tr>`; return; }
+        updateSupportBadge(data.pending);
+        if (!data.reports.length) { tbody.innerHTML = '<tr><td colspan="5" class="loading">No reports</td></tr>'; return; }
+        tbody.innerHTML = data.reports.map(r => {
+            const app = r.app && typeof r.app === 'object'
+                ? Object.entries(r.app).map(([k, v]) => `${esc(k)}: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}`).join('<br>')
+                : esc(r.app || '-');
+            return `<tr>
+                <td><strong>${esc(r.userName)}</strong><br><small>${esc(r.userPhone)}</small></td>
+                <td style="max-width:360px;white-space:pre-wrap;word-break:break-word;">${esc(r.text)}</td>
+                <td><small>${app}</small></td>
+                <td>${new Date(r.createdAt).toLocaleString()}</td>
+                <td>${r.status === 'resolved'
+                    ? '<span class="badge badge-success">Resolved</span>'
+                    : `<button class="action-btn btn-restore" onclick="resolveSupportReport('${r._id}')">Mark resolved</button>`}</td>
+            </tr>`;
+        }).join('');
+    } catch (e) { tbody.innerHTML = `<tr><td colspan="5" class="loading">❌ ${esc(e.message)}</td></tr>`; }
+}
+
+async function resolveSupportReport(id) {
+    try {
+        const { ok, data } = await callApi(`/api/admin/support-reports/${id}/resolve`, { method: 'POST' });
+        if (!ok) { showAlert(data.error || 'Failed', 'error'); return; }
+        showAlert('Report marked as resolved', 'success');
+        loadSupportReports();
+    } catch (e) { showAlert('Error: ' + e.message, 'error'); }
+}
 
 
 
@@ -4702,6 +4777,7 @@ function openTempRestrictForUser(userId) {
         loadBroadcastCountries();
         loadEphemeralStats();
         loadModerationStats();
+                refreshSupportBadge();
         setTimeout(() => syncTotalUsersFromBackend(), 1000);
 
 
@@ -4719,6 +4795,7 @@ function openTempRestrictForUser(userId) {
             loadActivityLogs();
             loadBroadcastHistory();
             loadEphemeralStats();
+                        refreshSupportBadge();
         }, 30000);
     </script>
 </body>

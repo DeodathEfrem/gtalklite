@@ -1241,6 +1241,9 @@ const SupportReportSchema = new mongoose.Schema({
     userId: { type: String, required: true },
     text: { type: String, required: true, maxlength: 2000 },
     app: { type: mongoose.Schema.Types.Mixed, default: {} },
+    status: { type: String, enum: ['new', 'resolved'], default: 'new' },
+    resolvedBy: { type: String, default: null },
+    resolvedAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now }
 });
 const SupportReport = mongoose.model('SupportReport', SupportReportSchema);
