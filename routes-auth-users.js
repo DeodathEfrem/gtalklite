@@ -19,6 +19,40 @@ const { registerFCMToken, removeFCMToken, getUserNotificationSettings, updateNot
 
 const { io, upload, JWT_SECRET, ADMIN_PASSWORD, SYSTEM_PASSWORD, USER_JWT_SECRET, tokenBlacklist, redisClient } = config;
 
+
+
+
+// ================= USER ACTION LOCK (action moja tu kwa user mmoja) =================
+const memLocks = new Map();
+
+async function acquireUserLock(userId, seconds = 15) {
+    const key = `lock:user:${userId}`;
+    try {
+        if (redisClient && redisClient.isOpen) {
+            const ok = await redisClient.set(key, '1', { NX: true, EX: seconds });
+            if (!ok) return null;
+            return async () => { try { await redisClient.del(key); } catch (e) { /* inaisha yenyewe */ } };
+        }
+    } catch (e) { console.error('Lock redis error:', e.message); }
+    const now = Date.now();
+    const until = memLocks.get(key);
+    if (until && until > now) return null;
+    memLocks.set(key, now + seconds * 1000);
+    return async () => { memLocks.delete(key); };
+}
+
+function userLock(req, res, next) {
+    acquireUserLock(req.params.userId).then((release) => {
+        if (!release) {
+            return res.status(409).json({ success: false, error: 'Another action is already running for this user. Please wait a few seconds.' });
+        }
+        res.on('finish', release);
+        next();
+    }).catch(next);
+}
+
+
+
 // ================= FUNCTIONS =================
 function signUserToken(user) {
     return jwt.sign(
@@ -333,7 +367,12 @@ router.get('/users/:userId/ip-history', verifyAdmin, async (req, res) => {
 
 
 
-router.get('/users/:userId', verifyAdmin, async (req, res) => {
+// /users/:userId ipokee ID halisi (24 hex) au namba ya simu tu; majina kama deleted-list yaendelee kwenye routes zao
+const RESERVED_USER_PATHS = ['deleted-list', 'shadow-banned-list', 'temp-restricted-list', 'locations'];
+const isUserKey = (req, res, next) =>
+    RESERVED_USER_PATHS.includes(req.params.userId) ? next('route') : next();
+
+router.get('/users/:userId', isUserKey, verifyAdmin, async (req, res) => {
     try {
         const { userId } = req.params;
         let user;
@@ -347,7 +386,7 @@ router.get('/users/:userId', verifyAdmin, async (req, res) => {
     }
 });
 
-router.post('/users/:userId/block', verifyAdmin, async (req, res) => {
+router.post('/users/:userId/block', verifyAdmin, userLock, async (req, res) => {
     try {
         const { userId } = req.params;
         const { block } = req.body;
@@ -355,6 +394,10 @@ router.post('/users/:userId/block', verifyAdmin, async (req, res) => {
         const token = req.headers.authorization?.split(' ')[1];
         const user = await User.findById(userId);
         if (!user) return res.status(404).json({ error: 'User not found' });
+
+                if (user.isBlocked === (block === true)) {
+            return res.status(409).json({ success: false, error: block ? 'User is already blocked.' : 'User is not blocked.' });
+        }
         user.isBlocked = block === true;
         user.blockedReason = block ? (reason || 'No reason provided') : '';
         user.blockedAt = block ? new Date() : null;
@@ -380,7 +423,7 @@ router.post('/users/:userId/block', verifyAdmin, async (req, res) => {
     }
 });
 
-router.post('/users/:userId/shadow-ban', verifyAdmin, async (req, res) => {
+router.post('/users/:userId/shadow-ban', verifyAdmin, userLock, async (req, res) => {
     try {
         const { userId } = req.params;
         const { shadowBan } = req.body;
@@ -402,7 +445,7 @@ router.post('/users/:userId/shadow-ban', verifyAdmin, async (req, res) => {
     }
 });
 
-router.post('/users/:userId/temp-restrict', verifyAdmin, async (req, res) => {
+router.post('/users/:userId/temp-restrict', verifyAdmin, userLock, async (req, res) => {
     try {
         const { userId } = req.params;
         const { restrict, durationHours } = req.body;
@@ -410,6 +453,11 @@ router.post('/users/:userId/temp-restrict', verifyAdmin, async (req, res) => {
         const token = req.headers.authorization?.split(' ')[1];
         let user = await User.findById(userId);
         if (!user) return res.status(404).json({ error: 'User not found' });
+        const rs = user.temporaryRestriction || {};
+        const activeNow = rs.isRestricted && rs.restrictedUntil && new Date(rs.restrictedUntil) > new Date();
+        if (restrict && activeNow) return res.status(409).json({ success: false, error: 'User is already restricted.' });
+        if (!restrict && !rs.isRestricted) return res.status(409).json({ success: false, error: 'User is not restricted.' });
+
         if (restrict) {
             const hours = parseInt(durationHours) || 24;
             user.temporaryRestriction = { isRestricted: true, reason: reason || 'No reason provided', restrictedAt: new Date(), restrictedUntil: new Date(Date.now() + hours * 60 * 60 * 1000), restrictedBy: req.admin?.username || 'Admin' };
@@ -434,7 +482,7 @@ router.post('/users/:userId/temp-restrict', verifyAdmin, async (req, res) => {
 
 
 
-router.delete('/users/:userId', verifyAdmin, async (req, res) => {
+router.delete('/users/:userId', verifyAdmin, userLock, async (req, res) => {
     try {
         const { userId } = req.params;
         const token = req.headers.authorization?.split(' ')[1];
@@ -489,7 +537,7 @@ router.get('/users/temp-restricted-list', verifyAdmin, async (req, res) => {
     }
 });
 
-router.post('/admin/logout-user/:userId', verifyAdmin, async (req, res) => {
+router.post('/admin/logout-user/:userId', verifyAdmin, userLock, async (req, res) => {
     try {
         const { userId } = req.params;
         const token = req.headers.authorization?.split(' ')[1];
@@ -516,6 +564,8 @@ router.post('/admin/logout-user/:userId', verifyAdmin, async (req, res) => {
         await user.save();
         logAdminActivity(token, 'Force logout user', { userId: user._id, userPhone: user.phoneNumber, disconnectedSockets: disconnected });
         res.json({ success: true, message: `User ${user.fname || user.phoneNumber} has been logged out`, disconnectedSockets: disconnected });
+                await AuditLog.create({ action: 'FORCE_LOGOUT', adminId: req.admin?.id, adminName: req.admin?.username || 'Admin', targetUserId: user._id.toString(), targetUserName: user.fname || user.phoneNumber, details: { disconnectedSockets: disconnected }, ip: req.ip });
+
     } catch (err) {
         console.error('Force logout error:', err);
         res.status(500).json({ error: err.message });

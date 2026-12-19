@@ -3173,16 +3173,76 @@ async function loadEngagementScore() {
 
 
 
+// ================= USER ACTION LOCK (dashboard) =================
+const busyUsers = new Set();
+const usersById = new Map();
 
+function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 
+function nameOf(id) {
+    const u = usersById.get(String(id));
+    return u ? (u.fname || u.phoneNumber || 'Unknown') : String(id);
+}
 
-        function displayUsers(users) {
-    const tbody = document.getElementById('usersTableBody');
-    if (!users || users.length === 0) { 
-        tbody.innerHTML = '<tr><td colspan="10" class="loading">No users found</td></tr>'; 
-        return; 
+function setRowBusy(userId, busy, btn) {
+    const row = document.querySelector(`tr[data-uid="${userId}"]`);
+    if (row) {
+        row.querySelectorAll('.action-btn').forEach(b => {
+            // View, Replay na Restrict (kufungua modal) hazibadilishi hali, hazizuiliwi
+            if (b.classList.contains('btn-view') || b.classList.contains('btn-replay') || b.classList.contains('btn-restrict')) return;
+            b.disabled = busy;
+            b.style.opacity = busy ? '0.5' : '';
+            b.style.pointerEvents = busy ? 'none' : '';
+        });
     }
-    
+    if (btn) {
+        if (busy) { btn.dataset.label = btn.textContent; btn.textContent = 'Working…'; }
+        else if (btn.dataset.label) { btn.textContent = btn.dataset.label; }
+    }
+}
+
+async function runUserAction(userId, btn, work) {
+    userId = String(userId);
+    if (busyUsers.has(userId)) { showAlert('Another action is already running for this user. Please wait.', 'warning'); return; }
+    busyUsers.add(userId);
+    setRowBusy(userId, true, btn);
+    try { return await work(); }
+    finally { busyUsers.delete(userId); setRowBusy(userId, false, btn); }
+}
+
+async function callApi(url, options = {}) {
+    const res = await fetch(url, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, ...(options.headers || {}) }
+    });
+    if (res.status === 401) { localStorage.removeItem('adminToken'); window.location.href = '/dashboard'; throw new Error('Session expired'); }
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+}
+
+function uiBlock(id, btn)  { const u = usersById.get(String(id)); blockUser(id, !(u && u.isBlocked), nameOf(id), btn); }
+function uiDelete(id, btn) { deleteUser(id, nameOf(id), btn); }
+function uiLogout(id, btn) { forceLogoutUser(id, nameOf(id), btn); }
+function uiReplay(id)      { openSessionReplayForUser(id, nameOf(id)); }
+
+
+
+
+
+
+
+
+function displayUsers(users) {
+    const tbody = document.getElementById('usersTableBody');
+    if (!users || users.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="loading">No users found</td></tr>';
+        return;
+    }
+    usersById.clear();
+    users.forEach(u => usersById.set(String(u._id), u));
+
     tbody.innerHTML = users.map(u => {
         let badges = [];
         if (u.isVerified) badges.push('<span class="badge badge-success">Verified</span>');
@@ -3197,46 +3257,40 @@ async function loadEngagementScore() {
             badges.push(`<span class="badge badge-danger">⏳ Retry: ${new Date(u.otpVerifyBlockedUntil).toLocaleString()}</span>`);
         }
 
-        // ⬅️ MPYA: angalia kama huyu user ana temporary restriction inayoendelea sasa hivi
         const isTempRestricted = !!(u.temporaryRestriction?.isRestricted &&
             u.temporaryRestriction?.restrictedUntil &&
             new Date(u.temporaryRestriction.restrictedUntil) > now);
-        if (isTempRestricted) {
-            badges.push(`<span class="badge badge-warning">⏱️ Restricted</span>`);
-        }
+        if (isTempRestricted) badges.push('<span class="badge badge-warning">⏱️ Restricted</span>');
 
         const blockButtonText = u.isBlocked ? 'Unblock' : 'Block';
-        const userName = (u.fname || u.phoneNumber || 'Unknown').replace(/'/g, "\\'");
-
-        // ⬅️ MPYA: button ya "Restrict" ibadilike rangi/jina kama tayari amerestrictiwa
         const restrictBtnStyle = isTempRestricted ? 'background:#4caf50;' : 'background:#9c27b0;';
         const restrictBtnLabel = isTempRestricted ? '⏱️ Restricted' : 'Restrict';
-        
-        return `<tr>
+
+        return `<tr data-uid="${u._id}">
             <td><input type="checkbox" class="user-checkbox" data-id="${u._id}" onchange="updateUserSelection('${u._id}',this.checked)"></td>
             <td>${getAvatarHTML(u)}</td>
             <td><strong>${u.fname || 'No name'}</strong> ${u.lastname || ''}</td>
-            <td>${u.phoneNumber}</td>
-            <td>${u.email || '-'}</td>
+            <td>${esc(u.phoneNumber)}</td>
+            <td>${esc(u.email) || '-'}</td>
             <td>${getGenderBadge(u.gender)}</td>
             <td>${badges.join(' ')}</td>
-            <td>${u.location?.country || 'Unknown'}</td>
-            <td>${u.deviceInfo?.platform || '-'}</td>
+            <td>${esc(u.location?.country) || 'Unknown'}</td>
+            <td>${esc(u.deviceInfo?.platform) || '-'}</td>
             <td>
                 <button class="action-btn btn-view" onclick="showProfile('${u._id}')">View</button>
-                <button class="action-btn btn-block" onclick="blockUser('${u._id}', ${!u.isBlocked}, '${userName}')">${blockButtonText}</button>
-                <button class="action-btn btn-delete" onclick="deleteUser('${u._id}','${userName}')">Delete</button>
-                <button class="action-btn btn-logout" onclick="forceLogoutUser('${u._id}','${userName}')">Logout</button>
-                <button class="action-btn btn-replay" onclick="openSessionReplayForUser('${u._id}','${userName}')">Replay</button>
-                <button class="action-btn" style="${restrictBtnStyle}" onclick="openTempRestrictForUser('${u._id}')">${restrictBtnLabel}</button>
+                <button class="action-btn btn-block" onclick="uiBlock('${u._id}', this)">${blockButtonText}</button>
+                <button class="action-btn btn-delete" onclick="uiDelete('${u._id}', this)">Delete</button>
+                <button class="action-btn btn-logout" onclick="uiLogout('${u._id}', this)">Logout</button>
+                <button class="action-btn btn-replay" onclick="uiReplay('${u._id}')">Replay</button>
+                <button class="action-btn btn-restrict" style="${restrictBtnStyle}" onclick="openTempRestrictForUser('${u._id}')">${restrictBtnLabel}</button>
             </td>
         </tr>`;
     }).join('');
-    
+
     selectedUsers.clear();
     updateSelectedCount();
+    busyUsers.forEach(id => setRowBusy(id, true)); // jedwali likichorwa upya, hali ya "busy" inabaki
 }
-
 
 
 
@@ -3266,56 +3320,68 @@ async function loadEngagementScore() {
             html += `<button onclick="loadUsers(${totalPages})" ${currentPage === totalPages ? 'disabled' : ''}>»</button>`;
             c.innerHTML = html;
         }
-        
-        async function blockUser(id, block, userName) {
-            const reason = block ? prompt('Enter reason for blocking:') || '' : '';
-            try {
-                const res = await fetch(`/api/users/${id}/block`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                    body: JSON.stringify({ block, reason })
-                });
-                if (res.ok) {
-                    showAlert(block ? 'User blocked' : 'User unblocked', 'success');
-                    activityLogger.addLog(block ? 'block_user' : 'unblock_user', userName || id, `Reason: ${reason || 'No reason'}`, id);
-                    activityLogger.addUserSession(id, userName, block ? 'User Blocked' : 'User Unblocked');
-                    loadUsers(currentPage); 
-                    fetchDashboardData(); 
-                    loadGenderStats();
-                }
-            } catch (e) { showAlert('Error', 'error'); }
-        }
-        
-       async function deleteUser(id, name) {
-    if (!confirm(`Delete "${name}"? You will be able to restore this user later from "Deleted Users" if needed.`)) return;
-    try {
-        const res = await fetch(`/api/users/${id}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` } });
-        if (res.ok) {
-            showAlert(`User ${name} deleted (backup saved for restore)`, 'success');
-            activityLogger.addLog('delete_user', name || id, `User permanently deleted (backup created)`, id);
-            activityLogger.addUserSession(id, name, 'User Deleted');
-            loadUsers(currentPage); 
-            fetchDashboardData(); 
+
+
+
+
+
+
+        async function blockUser(id, block, userName, btn) {
+    let reason = '';
+    if (block) {
+        const r = prompt('Enter reason for blocking:');
+        if (r === null) return; // Cancel = hakuna action
+        reason = r.trim();
+    }
+    await runUserAction(id, btn, async () => {
+        try {
+            const { ok, data } = await callApi(`/api/users/${id}/block`, { method: 'POST', body: JSON.stringify({ block, reason }) });
+            if (!ok) { showAlert(data.error || data.message || 'Request failed', 'error'); loadUsers(currentPage); return; }
+            showAlert(block ? 'User blocked' : 'User unblocked', 'success');
+            activityLogger.addLog(block ? 'block_user' : 'unblock_user', userName || id, `Reason: ${reason || 'No reason'}`, id);
+            activityLogger.addUserSession(id, userName, block ? 'User Blocked' : 'User Unblocked');
+            await loadUsers(currentPage);
+            fetchDashboardData();
             loadGenderStats();
-        }
-    } catch (e) { showAlert('Error', 'error'); }
+        } catch (e) { showAlert('Error: ' + e.message, 'error'); }
+    });
 }
 
+async function deleteUser(id, name, btn) {
+    if (!confirm(`Delete "${name}"? You will be able to restore this user later from "Deleted Users" if needed.`)) return;
+    await runUserAction(id, btn, async () => {
+        try {
+            const { ok, data } = await callApi(`/api/users/${id}`, { method: 'DELETE' });
+            if (!ok) { showAlert(data.error || data.message || 'Delete failed', 'error'); loadUsers(currentPage); return; }
+            showAlert(`User ${name} deleted (backup saved for restore)`, 'success');
+            activityLogger.addLog('delete_user', name || id, 'User deleted (backup created)', id);
+            activityLogger.addUserSession(id, name, 'User Deleted');
+            await loadUsers(currentPage);
+            fetchDashboardData();
+            loadGenderStats();
+        } catch (e) { showAlert('Error: ' + e.message, 'error'); }
+    });
+}
 
+async function forceLogoutUser(userId, userName, btn) {
+    if (!confirm(`Force logout ${userName || userId}?`)) return;
+    await runUserAction(userId, btn, async () => {
+        try {
+            const { ok, data } = await callApi(`/api/admin/logout-user/${userId}`, { method: 'POST' });
+            if (!ok) { showAlert(data.error || data.message || 'Logout failed', 'error'); return; }
+            showAlert('User force logged out!', 'success');
+            activityLogger.addLog('force_logout', userName || userId, 'User session terminated', userId);
+            activityLogger.addUserSession(userId, userName, 'Force Logout');
+            await loadUsers(currentPage);
+        } catch (e) { showAlert('Error: ' + e.message, 'error'); }
+    });
+}
         
-        async function forceLogoutUser(userId, userName) {
-            if (!confirm(`Force logout ${userName || userId}?`)) return;
-            try {
-                const res = await fetch(`/api/admin/logout-user/${userId}`, { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
-                if (res.ok) {
-                    showAlert('User force logged out!', 'success');
-                    activityLogger.addLog('force_logout', userName || userId, `User session terminated`, userId);
-                    activityLogger.addUserSession(userId, userName, 'Force Logout');
-                    loadUsers(currentPage);
-                }
-            } catch (e) { showAlert('Error', 'error'); }
-        }
-        
+
+
+
+
+
         async function showProfile(userId) {
             currentProfileUserId = userId;
             const modal = document.getElementById('profileModal');
@@ -4088,7 +4154,7 @@ async function toggleShadowBan(userId, shadowBan) {
             body: JSON.stringify({ shadowBan, reason })
         });
         const data = await res.json();
-        if (data.success !== undefined || data.isShadowBanned !== undefined) {
+               if (data.success === true) {
             showAlert(shadowBan ? 'User shadow banned' : 'Shadow ban removed', 'success');
             activityLogger.addLog(shadowBan ? 'shadow_ban_user' : 'remove_shadow_ban', userId, reason, userId);
             loadShadowBanStatus();

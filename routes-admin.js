@@ -419,34 +419,13 @@ router.get('/admin/chat-messages', verifyAdmin, async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/admin/logout-user/:userId', verifyAdmin, async (req, res) => {
-    try {
-        const { userId } = req.params;
-        const token = req.headers.authorization?.split(' ')[1];
-        let user = await User.findById(userId);
-        if (!user && /^\d+$/.test(userId)) user = await User.findOne({ phoneNumber: userId });
-        if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
-        let disconnected = 0;
-        const socketIds = userSocketsMap.get(user._id.toString());
-        if (socketIds) {
-            for (const socketId of socketIds) {
-                const socket = io.sockets.sockets.get(socketId);
-                if (socket) { socket.emit('force-logout', { message: 'You have been logged out by admin' }); socket.disconnect(true); disconnected++; }
-            }
-            userSocketsMap.delete(user._id.toString());
-            onlineUsersMap.delete(user._id.toString());
-        }
-        user.isOnline = false; user.lastSeen = new Date();
-        await user.save();
-        logAdminActivity(token, 'Force logout user', { userId: user._id, disconnectedSockets: disconnected });
-        await AuditLog.create({ action: 'FORCE_LOGOUT', adminId: req.admin?.id, adminName: req.admin?.username || 'Admin', targetUserId: user._id.toString(), targetUserName: user.fname || user.phoneNumber, details: { disconnectedSockets: disconnected }, ip: req.ip });
-        res.json({ success: true, message: `User ${user.fname || user.phoneNumber} has been logged out`, disconnectedSockets: disconnected });
-    } catch (err) {
-        console.error('Force logout error:', err);
-        res.status(500).json({ error: err.message });
-    }
-});
+
+
+
+
+
+
 
 // ================= MODERATION =================
 router.get('/moderation/stats', verifyAdmin, async (req, res) => {
