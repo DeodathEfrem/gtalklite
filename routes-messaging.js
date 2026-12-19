@@ -369,6 +369,21 @@ router.post('/notices/read', verifyUser, async (req, res) => {
 });
 
 
+router.post('/notices/delete', verifyUser, async (req, res) => {
+    try {
+        const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).filter((x) => /^[a-f\d]{24}$/i.test(String(x))).slice(0, 200);
+        if (!ids.length) return res.status(400).json({ error: 'No messages selected' });
+        const r = await Notice.deleteMany({ userId: req.user.userId, _id: { $in: ids } });
+        res.json({ success: true, deleted: r.deletedCount || 0 });
+    } catch (err) {
+        console.error('Notices delete error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
+
+
 router.get('/chat/lookup/:phone', verifyUser, async (req, res) => {
     try {
         const phone = req.params.phone.toString().replace(/\D/g, '');

@@ -33,6 +33,7 @@ async function pushOffline(ids, text) {
     try { await sendBroadcastNotification(offline, text, null); } catch (e) { console.error('Broadcast push error:', e.message); }
     return offline.length;
 }
+
 async function targetedIds(gender, country) {
     const query = { isBlocked: false, isVerified: true };
     if (gender && gender !== 'all') query.gender = gender;
@@ -40,6 +41,9 @@ async function targetedIds(gender, country) {
     const users = await User.find(query).select('_id').lean();
     return users.map((u) => u._id.toString());
 }
+
+// Maandishi halisi (bila HTML-escape) kwa Notice na push. Dashboard history inabaki sanitized.
+const rawText = (v) => String(v || '').trim().slice(0, 4000);
 
 // ================= DASHBOARD STATS =================
 router.get('/dashboard/stats', verifyAdmin, dashboardLimiter, async (req, res) => {
@@ -184,10 +188,11 @@ router.post('/admin/broadcast-media', verifyAdmin, broadcastUpload.single('media
         }
         if ((!message || !message.trim()) && !mediaFile) return res.status(400).json({ success: false, error: 'Message or media is required' });
 
+               const raw = rawText(req.body.message);
         const kind = normType(type);
         const ids = await recipientIds(target);
-        const recipients = await sendNotices(ids, { type: kind, message: message || '', mediaType, mediaUrl });
-        if (target !== 'online') await pushOffline(ids, message || `📎 ${mediaType.toUpperCase()}`);
+        const recipients = await sendNotices(ids, { type: kind, message: raw, mediaType, mediaUrl });
+        if (target !== 'online') await pushOffline(ids, raw || `📎 ${mediaType.toUpperCase()}`);
 
         await BroadcastMedia.create({ message: message || '', mediaType, mediaUrl, mediaFilename, mediaSize, type: kind, target: target || 'all', sentBy: 'Admin', recipients });
         logAdminActivity(token, 'Media Broadcast sent', { message: message?.substring(0, 50), mediaType, target, recipients });
@@ -221,7 +226,8 @@ router.post('/admin/emergency-alert', verifyAdmin, async (req, res) => {
         message = sanitizeInput(message);
         if (!message || !message.trim()) return res.status(400).json({ success: false, error: 'Message is required' });
         const token = req.headers.authorization?.split(' ')[1];
-        const broadcastData = { message, type: 'emergency', priority: 'emergency', timestamp: new Date() };
+                const raw = rawText(req.body.message);
+        const broadcastData = { message: raw, type: 'emergency', priority: 'emergency', timestamp: new Date() };
 
         let recipients = 0;
         const onlineUserIds = Array.from(onlineUsersMap.keys());
@@ -239,7 +245,7 @@ router.post('/admin/emergency-alert', verifyAdmin, async (req, res) => {
         const offlineUsers = await User.find({ _id: { $nin: onlineUserIds } }).select('_id').lean();
         const offlineUserIds = offlineUsers.map(u => u._id.toString());
         for (const uid of offlineUserIds) {
-            await sendPushNotification(uid, { title: '🚨 EMERGENCY ALERT', body: message, type: 'system', data: { type: 'emergency' } });
+                      await sendPushNotification(uid, { title: '🚨 EMERGENCY ALERT', body: raw, type: 'system', data: { type: 'emergency' } });
         }
         recipients += offlineUserIds.length;
 
@@ -260,14 +266,15 @@ router.post('/admin/broadcast-targeted', verifyAdmin, async (req, res) => {
         onlineOnly = onlineOnly === true || onlineOnly === 'true';
         const token = req.headers.authorization?.split(' ')[1];
         if (!message || !message.trim()) return res.status(400).json({ success: false, error: 'Message is required' });
-        if ((!gender || gender === 'all') && (!country || country === 'all')) return res.status(400).json({ success: false, error: 'Chagua angalau gender au country' });
+        if ((!gender || gender === 'all') && (!country || country === 'all')) return res.status(400).json({ success: false, error: 'Please select at least a gender or a country' });
 
         const ids = await targetedIds(gender, country);
-        if (!ids.length) return res.json({ success: true, recipients: 0, onlineRecipients: 0, offlineRecipients: 0, message: 'Hakuna mtumiaji anayelingana' });
+        if (!ids.length) return res.json({ success: true, recipients: 0, onlineRecipients: 0, offlineRecipients: 0, message: 'No matching users found' });
 
-        const total = await sendNotices(ids, { type: 'targeted', message });
+              const raw = rawText(req.body.message);
+        const total = await sendNotices(ids, { type: 'targeted', message: raw });
         const onlineRecipients = ids.filter((id) => userSocketsMap.has(id)).length;
-        const offlineRecipients = onlineOnly ? 0 : await pushOffline(ids, message);
+        const offlineRecipients = onlineOnly ? 0 : await pushOffline(ids, raw);
 
         await Broadcast.create({ message, type: 'targeted', target: `targeted:gender=${gender || 'all'},country=${country || 'all'}`, sentBy: 'Admin', recipients: total });
         logAdminActivity(token, 'Targeted broadcast sent', { message: message.substring(0, 50), gender, country, recipients: total });
@@ -293,14 +300,15 @@ router.post('/admin/broadcast-targeted-media', verifyAdmin, broadcastUpload.sing
             else if (mediaFile.mimetype.startsWith('video/')) mediaType = 'video';
         }
         if ((!message || !message.trim()) && !mediaFile) return res.status(400).json({ success: false, error: 'Message or media is required' });
-        if ((!gender || gender === 'all') && (!country || country === 'all')) return res.status(400).json({ success: false, error: 'Chagua angalau gender au country' });
+        if ((!gender || gender === 'all') && (!country || country === 'all')) return res.status(400).json({ success: false, error: 'Please select at least a gender or a country' });
 
         const ids = await targetedIds(gender, country);
-        if (!ids.length) return res.json({ success: true, recipients: 0, onlineRecipients: 0, offlineRecipients: 0, message: 'Hakuna mtumiaji anayelingana' });
+        if (!ids.length) return res.json({ success: true, recipients: 0, onlineRecipients: 0, offlineRecipients: 0, message: 'No matching users found' });
 
-        const total = await sendNotices(ids, { type: 'targeted', message: message || '', mediaType, mediaUrl });
+              const raw = rawText(req.body.message);
+        const total = await sendNotices(ids, { type: 'targeted', message: raw, mediaType, mediaUrl });
         const onlineRecipients = ids.filter((id) => userSocketsMap.has(id)).length;
-        const offlineRecipients = onlineOnly ? 0 : await pushOffline(ids, message || `📎 ${mediaType.toUpperCase()}`);
+        const offlineRecipients = onlineOnly ? 0 : await pushOffline(ids, raw || `📎 ${mediaType.toUpperCase()}`);
 
         await BroadcastMedia.create({ message: message || '', mediaType, mediaUrl, mediaFilename, mediaSize, type: 'targeted', target: `targeted:gender=${gender || 'all'},country=${country || 'all'}`, sentBy: 'Admin', recipients: total });
         logAdminActivity(token, 'Targeted media broadcast sent', { mediaType, gender, country, recipients: total });
@@ -322,7 +330,7 @@ router.get('/admin/broadcast-countries', verifyAdmin, async (req, res) => {
 router.post('/admin/targeted-notification', verifyAdmin, async (req, res) => {
     try {
         const { userIds, message } = req.body;
-        const clean = sanitizeInput(message);
+        const clean = rawText(message);
         const token = req.headers.authorization?.split(' ')[1];
         const ids = (Array.isArray(userIds) ? userIds : []).filter((id) => /^[a-f\d]{24}$/i.test(id));
         if (!ids.length || !clean || !clean.trim()) return res.status(400).json({ success: false, error: 'Valid userIds and message are required' });

@@ -37,11 +37,15 @@ async function sendNotices(userIds, { type, message = '', mediaType = 'text', me
     return total;
 }
 
+
+const unescapeHtml = (s) => String(s || '')
+    .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x2F;/g, '/').replace(/&amp;/g, '&');
 // Ujumbe wa kukaribisha, mara moja tu kwa kila mtumiaji
 async function sendWelcome(user) {
     const id = user._id.toString();
     if (await Notice.exists({ userId: id, type: 'welcome' })) return;
-    const name = user.fname ? `, ${user.fname}` : '';
+       const name = user.fname ? `, ${unescapeHtml(user.fname)}` : '';
     await sendNotices([id], {
         type: 'welcome',
         message: `Welcome to GtalkLite${name}! 🎉\n\nCongratulations on creating your account. Chat, call and translate messages instantly with friends anywhere in the world.\n\nYou're most welcome! 💙`
