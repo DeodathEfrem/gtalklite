@@ -1301,6 +1301,20 @@ const NotifSettingSchema = new mongoose.Schema({
 });
 const NotifSetting = mongoose.model('NotifSetting', NotifSettingSchema);
 
+// ============================================================
+//  NOTICES (ujumbe rasmi wa GtalkLite: broadcast + welcome)
+// ============================================================
+const NoticeSchema = new mongoose.Schema({
+    userId: { type: String, required: true },
+    type: { type: String, enum: ['announcement', 'info', 'alert', 'targeted', 'welcome'], default: 'announcement' },
+    message: { type: String, default: '' },
+    mediaType: { type: String, enum: ['text', 'image', 'video'], default: 'text' },
+    mediaUrl: { type: String, default: null },
+    readAt: { type: Date, default: null },
+    createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 180 }
+});
+NoticeSchema.index({ userId: 1, createdAt: -1 });
+const Notice = mongoose.model('Notice', NoticeSchema);
 
 // ============================================================
 //  SECTION 17: EXPORTS
@@ -1389,7 +1403,8 @@ module.exports = {
     Session,
     ActionOtp,
        
-    PushSub,
-    NotifSetting
+        PushSub,
+    NotifSetting,
+    Notice
 
 };

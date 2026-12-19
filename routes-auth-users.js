@@ -17,6 +17,8 @@ const { User, OtpRequest, DeletedUserBackup, AuditLog, ContactSync, IPLog } = re
 const { userSocketsMap, onlineUsersMap } = require('./sockets');
 const { registerFCMToken, removeFCMToken, getUserNotificationSettings, updateNotificationSettings } = require('./services');
 
+const { sendWelcome } = require('./notices');
+
 const { io, upload, JWT_SECRET, ADMIN_PASSWORD, SYSTEM_PASSWORD, USER_JWT_SECRET, tokenBlacklist, redisClient } = config;
 
 
@@ -238,6 +240,7 @@ router.post('/save-profile', verifyUser, upload.single('photo'), async (req, res
 const user = await User.findOne({ _id: req.user.userId, isVerified: true });
         if (!user) return res.status(400).json({ success: false, message: 'Verify OTP first' });
         
+                const firstTime = !user.fname;
         if (fname) user.fname = sanitizeInput(fname);
         if (middleName) user.middleName = sanitizeInput(middleName);
         if (lastname) user.lastname = sanitizeInput(lastname);
@@ -247,6 +250,7 @@ const user = await User.findOne({ _id: req.user.userId, isVerified: true });
         if (req.file) user.photo = req.file.filename;
         
         await user.save();
+        if (firstTime && user.fname) sendWelcome(user).catch((e) => console.error('Welcome error:', e.message));
         res.json({ success: true, message: 'Profile saved successfully', photo: user.photo, token: signUserToken(user) });
     } catch (err) {
         console.error('Save profile error:', err);

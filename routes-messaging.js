@@ -338,6 +338,37 @@ router.get('/me', verifyUser, async (req, res) => {
     }
 });
 
+
+// ================= NOTICES (GtalkLite official) =================
+const { Notice } = require('./models');
+const { noticeDto } = require('./notices');
+
+router.get('/notices', verifyUser, async (req, res) => {
+    try {
+        const me = req.user.userId;
+        const limit = Math.min(parseInt(req.query.limit) || 100, 200);
+        const [rows, unread] = await Promise.all([
+            Notice.find({ userId: me }).sort({ createdAt: -1 }).limit(limit).lean(),
+            Notice.countDocuments({ userId: me, readAt: null })
+        ]);
+        res.json({ success: true, notices: rows.reverse().map(noticeDto), unread });
+    } catch (err) {
+        console.error('Notices error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.post('/notices/read', verifyUser, async (req, res) => {
+    try {
+        await Notice.updateMany({ userId: req.user.userId, readAt: null }, { $set: { readAt: new Date() } });
+        res.json({ success: true });
+    } catch (err) {
+        console.error('Notices read error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
 router.get('/chat/lookup/:phone', verifyUser, async (req, res) => {
     try {
         const phone = req.params.phone.toString().replace(/\D/g, '');
