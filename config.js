@@ -27,10 +27,12 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 4091;
 
 // ================= ALLOWED ORIGINS =================
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://gtalklite.app,https://gtalklite.ngongonaledeodath.workers.dev,http://localhost:3000,http://localhost:4091')
-    .split(',')
-    .map(o => o.trim());
-
+const ALLOWED_ORIGINS = [...new Set([
+    'https://gtalklite.app',
+    'https://www.gtalklite.app',
+    'https://gtalklite.ngongonaledeodath.workers.dev',
+    ...(process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:4091').split(',')
+].map(o => o.trim().replace(/\/$/, '')).filter(Boolean))];
 // ================= SOCKET.IO INITIALIZATION =================
 const io = new Server(server, {
     cors: { origin: ALLOWED_ORIGINS, credentials: true },
