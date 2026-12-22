@@ -63,7 +63,7 @@
             z-index: 1000;
         }
         
-        .nav-tabs {
+             .nav-tabs {
             position: fixed;
             top: 65px;
             left: 0;
@@ -71,29 +71,35 @@
             background: rgba(0,0,0,0.75);
             backdrop-filter: blur(15px);
             border-bottom: 1px solid var(--card-border);
-            padding: 8px 15px;
+            padding: 8px 12px;
             z-index: 999;
             display: flex;
-            flex-wrap: wrap;
-            gap: 5px;
-            justify-content: center;
+            flex-wrap: nowrap;
+            gap: 4px;
             overflow-x: auto;
             white-space: nowrap;
+            scrollbar-width: none;
         }
+        .nav-tabs::-webkit-scrollbar { display: none; }
+        /* Tabs zikiwa chache zinakaa katikati; zikizidi nafasi zinasogezwa kwa kidole/mouse */
+        body > .nav-tabs::before,
+        body > .nav-tabs::after { content: ""; margin: auto; }
         .nav-tab {
+            flex: 0 0 auto;
             background: rgba(255,255,255,0.1);
             border: none;
-            padding: 8px 18px;
+            padding: 8px 13px;
             border-radius: 25px;
             color: var(--text-secondary);
             cursor: pointer;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 500;
             transition: all 0.3s;
             display: inline-flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
         }
+        
         .nav-tab:hover, .nav-tab.active {
             background: linear-gradient(135deg, #667eea, #764ba2);
             color: white;
@@ -1407,7 +1413,7 @@ if (sectionId === 'admin-tools') {
         <button class="nav-tab" data-section="user-analytics" onclick="showSection('user-analytics', this)"><i class="fas fa-chart-line"></i> Analytics</button>
         <button class="nav-tab" data-section="audit-forensics" onclick="showSection('audit-forensics', this)"><i class="fas fa-file-alt"></i> Audit</button>
        
-        <button class="nav-tab" data-section="ephemeral-section" onclick="showSection('ephemeral-section', this)"><i class="fas fa-hourglass-half"></i> Ephemeral</button>\
+        <button class="nav-tab" data-section="ephemeral-section" onclick="showSection('ephemeral-section', this)"><i class="fas fa-hourglass-half"></i> Ephemeral</button>
 
 <button class="nav-tab" data-section="secure-stego-section" onclick="showSection('secure-stego-section', this)"><i class="fas fa-user-secret"></i> Secure Stego</button>
 <button class="nav-tab" data-section="calls-section" onclick="showSection('calls-section', this)"><i class="fas fa-phone-alt"></i> Calls</button>
