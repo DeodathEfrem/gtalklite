@@ -27,12 +27,6 @@ async function recipientIds(target) {
     const users = await User.find({ isVerified: true, isBlocked: false }).select('_id').lean();
     return users.map((u) => u._id.toString());
 }
-async function pushOffline(ids, text) {
-    const offline = ids.filter((id) => !userSocketsMap.has(id));
-    if (!offline.length) return 0;
-    try { await sendBroadcastNotification(offline, text, null); } catch (e) { console.error('Broadcast push error:', e.message); }
-    return offline.length;
-}
 
 async function targetedIds(gender, country) {
     const query = { isBlocked: false, isVerified: true };
@@ -44,6 +38,57 @@ async function targetedIds(gender, country) {
 
 // Maandishi halisi (bila HTML-escape) kwa Notice na push. Dashboard history inabaki sanitized.
 const rawText = (v) => String(v || '').trim().slice(0, 4000);
+
+// ================= PERSONALIZATION ({name}) =================
+const hasName = (t) => /\{name\}/i.test(t);
+const fillName = (t, name) => t.replace(/\{name\}/gi, () => name || 'friend');
+// Personalize ikiwashwa na ujumbe haujaweka {name}, ongeza "Dear {name}," mwanzoni
+const withDear = (t, on) => ((on === true || on === 'true') && !hasName(t) ? (t ? `Dear {name},\n${t}` : 'Dear {name},') : t);
+
+async function namesFor(ids) {
+    const users = await User.find({ _id: { $in: ids } }).select('fname').lean();
+    return new Map(users.map((u) => [u._id.toString(), (u.fname || '').trim()]));
+}
+
+// Template bila {name}: simu moja kwa wote. Ikiwa nayo: ujumbe wa kila mtu kivyake (makundi ya 20)
+async function sendPersonal(ids, payload) {
+    const tpl = payload.message || '';
+    if (!hasName(tpl)) return sendNotices(ids, payload);
+    const names = await namesFor(ids);
+    let total = 0;
+    for (let i = 0; i < ids.length; i += 20) {
+        const counts = await Promise.all(ids.slice(i, i + 20).map((id) =>
+            sendNotices([id], { ...payload, message: fillName(tpl, names.get(id)) }).catch(() => 0)
+        ));
+        total += counts.reduce((s, n) => s + (Number(n) || 0), 0);
+    }
+    return total;
+}
+
+// Inarudisha function (id) => maandishi ya mtu huyo
+async function makeTextFor(template, ids) {
+    if (!hasName(template)) return () => template;
+    const names = await namesFor(ids);
+    return (id) => fillName(template, names.get(id));
+}
+
+async function pushOffline(ids, text) {
+    const offline = ids.filter((id) => !userSocketsMap.has(id));
+    if (!offline.length) return 0;
+    try {
+        if (!hasName(text)) {
+            await sendBroadcastNotification(offline, text, null);
+        } else {
+            const names = await namesFor(offline);
+            for (let i = 0; i < offline.length; i += 10) {
+                await Promise.all(offline.slice(i, i + 10).map((id) =>
+                    sendBroadcastNotification([id], fillName(text, names.get(id)), null).catch(() => {})
+                ));
+            }
+        }
+    } catch (e) { console.error('Broadcast push error:', e.message); }
+    return offline.length;
+}
 
 // ================= DASHBOARD STATS =================
 router.get('/dashboard/stats', verifyAdmin, dashboardLimiter, async (req, res) => {
@@ -158,10 +203,11 @@ router.post('/admin/broadcast', verifyAdmin, async (req, res) => {
 
         const kind = normType(type);
         const ids = await recipientIds(target);
-        const recipients = await sendNotices(ids, { type: kind, message });
-        if (target !== 'online') await pushOffline(ids, message);
+        const template = withDear(rawText(req.body.message), req.body.personalize);
+        const recipients = await sendPersonal(ids, { type: kind, message: template });
+        if (target !== 'online') await pushOffline(ids, template);
 
-        await Broadcast.create({ message, type: kind, target: target || 'all', sentBy: 'Admin', recipients });
+        await Broadcast.create({ message: sanitizeInput(template), type: kind, target: target || 'all', sentBy: 'Admin', recipients });
         logAdminActivity(token, 'Broadcast sent', { message: message.substring(0, 50), target, recipients });
         res.json({ success: true, recipients, notificationSent: true });
     } catch (err) {
@@ -188,13 +234,13 @@ router.post('/admin/broadcast-media', verifyAdmin, broadcastUpload.single('media
         }
         if ((!message || !message.trim()) && !mediaFile) return res.status(400).json({ success: false, error: 'Message or media is required' });
 
-               const raw = rawText(req.body.message);
+        const raw = withDear(rawText(req.body.message), req.body.personalize);
         const kind = normType(type);
         const ids = await recipientIds(target);
-        const recipients = await sendNotices(ids, { type: kind, message: raw, mediaType, mediaUrl });
+        const recipients = await sendPersonal(ids, { type: kind, message: raw, mediaType, mediaUrl });
         if (target !== 'online') await pushOffline(ids, raw || `📎 ${mediaType.toUpperCase()}`);
 
-        await BroadcastMedia.create({ message: message || '', mediaType, mediaUrl, mediaFilename, mediaSize, type: kind, target: target || 'all', sentBy: 'Admin', recipients });
+        await BroadcastMedia.create({ message: raw ? sanitizeInput(raw) : '', mediaType, mediaUrl, mediaFilename, mediaSize, type: kind, target: target || 'all', sentBy: 'Admin', recipients });
         logAdminActivity(token, 'Media Broadcast sent', { message: message?.substring(0, 50), mediaType, target, recipients });
         res.json({ success: true, recipients, mediaType, mediaUrl });
     } catch (err) {
@@ -226,30 +272,33 @@ router.post('/admin/emergency-alert', verifyAdmin, async (req, res) => {
         message = sanitizeInput(message);
         if (!message || !message.trim()) return res.status(400).json({ success: false, error: 'Message is required' });
         const token = req.headers.authorization?.split(' ')[1];
-                const raw = rawText(req.body.message);
-        const broadcastData = { message: raw, type: 'emergency', priority: 'emergency', timestamp: new Date() };
+
+        const raw = withDear(rawText(req.body.message), req.body.personalize);
+
+        const onlineUserIds = Array.from(onlineUsersMap.keys());
+        const offlineUsers = await User.find({ _id: { $nin: onlineUserIds } }).select('_id').lean();
+        const offlineUserIds = offlineUsers.map(u => u._id.toString());
+        const textFor = await makeTextFor(raw, [...onlineUserIds, ...offlineUserIds]);
 
         let recipients = 0;
-        const onlineUserIds = Array.from(onlineUsersMap.keys());
         for (const userId of onlineUserIds) {
             const socketIds = userSocketsMap.get(userId);
             if (socketIds) {
+                const data = { message: textFor(userId), type: 'emergency', priority: 'emergency', timestamp: new Date() };
                 for (const socketId of socketIds) {
                     const socket = io.sockets.sockets.get(socketId);
-                    if (socket) socket.emit('emergency-alert', broadcastData);
+                    if (socket) socket.emit('emergency-alert', data);
                 }
                 recipients++;
             }
         }
 
-        const offlineUsers = await User.find({ _id: { $nin: onlineUserIds } }).select('_id').lean();
-        const offlineUserIds = offlineUsers.map(u => u._id.toString());
         for (const uid of offlineUserIds) {
-                      await sendPushNotification(uid, { title: '🚨 EMERGENCY ALERT', body: raw, type: 'system', data: { type: 'emergency' } });
+            await sendPushNotification(uid, { title: '🚨 EMERGENCY ALERT', body: textFor(uid), type: 'system', data: { type: 'emergency' } });
         }
         recipients += offlineUserIds.length;
 
-        await Broadcast.create({ message, type: 'emergency', target: 'all', sentBy: 'Admin', recipients, priority: 'emergency' });
+        await Broadcast.create({ message: sanitizeInput(raw), type: 'emergency', target: 'all', sentBy: 'Admin', recipients, priority: 'emergency' });
         logAdminActivity(token, 'Emergency alert sent', { message: message.substring(0, 50), recipients });
         res.json({ success: true, recipients });
     } catch (err) {
@@ -271,12 +320,12 @@ router.post('/admin/broadcast-targeted', verifyAdmin, async (req, res) => {
         const ids = await targetedIds(gender, country);
         if (!ids.length) return res.json({ success: true, recipients: 0, onlineRecipients: 0, offlineRecipients: 0, message: 'No matching users found' });
 
-              const raw = rawText(req.body.message);
-        const total = await sendNotices(ids, { type: 'targeted', message: raw });
+        const raw = withDear(rawText(req.body.message), req.body.personalize);
+        const total = await sendPersonal(ids, { type: 'targeted', message: raw });
         const onlineRecipients = ids.filter((id) => userSocketsMap.has(id)).length;
         const offlineRecipients = onlineOnly ? 0 : await pushOffline(ids, raw);
 
-        await Broadcast.create({ message, type: 'targeted', target: `targeted:gender=${gender || 'all'},country=${country || 'all'}`, sentBy: 'Admin', recipients: total });
+        await Broadcast.create({ message: sanitizeInput(raw), type: 'targeted', target: `targeted:gender=${gender || 'all'},country=${country || 'all'}`, sentBy: 'Admin', recipients: total });
         logAdminActivity(token, 'Targeted broadcast sent', { message: message.substring(0, 50), gender, country, recipients: total });
         res.json({ success: true, recipients: total, onlineRecipients, offlineRecipients });
     } catch (err) {
@@ -305,12 +354,12 @@ router.post('/admin/broadcast-targeted-media', verifyAdmin, broadcastUpload.sing
         const ids = await targetedIds(gender, country);
         if (!ids.length) return res.json({ success: true, recipients: 0, onlineRecipients: 0, offlineRecipients: 0, message: 'No matching users found' });
 
-              const raw = rawText(req.body.message);
-        const total = await sendNotices(ids, { type: 'targeted', message: raw, mediaType, mediaUrl });
+        const raw = withDear(rawText(req.body.message), req.body.personalize);
+        const total = await sendPersonal(ids, { type: 'targeted', message: raw, mediaType, mediaUrl });
         const onlineRecipients = ids.filter((id) => userSocketsMap.has(id)).length;
         const offlineRecipients = onlineOnly ? 0 : await pushOffline(ids, raw || `📎 ${mediaType.toUpperCase()}`);
 
-        await BroadcastMedia.create({ message: message || '', mediaType, mediaUrl, mediaFilename, mediaSize, type: 'targeted', target: `targeted:gender=${gender || 'all'},country=${country || 'all'}`, sentBy: 'Admin', recipients: total });
+        await BroadcastMedia.create({ message: raw ? sanitizeInput(raw) : '', mediaType, mediaUrl, mediaFilename, mediaSize, type: 'targeted', target: `targeted:gender=${gender || 'all'},country=${country || 'all'}`, sentBy: 'Admin', recipients: total });
         logAdminActivity(token, 'Targeted media broadcast sent', { mediaType, gender, country, recipients: total });
         res.json({ success: true, recipients: total, onlineRecipients, offlineRecipients });
     } catch (err) {

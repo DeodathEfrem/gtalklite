@@ -1487,6 +1487,9 @@ if (sectionId === 'admin-tools') {
                 <input type="file" id="videoUpload" accept="video/*" style="display:none;">
                 <select id="broadcastType"><option>Announcement</option><option>Alert</option><option>Info</option></select>
                 <select id="broadcastTarget"><option value="all">All Users</option><option value="verified">Verified Only</option><option value="online">Online Only</option></select>
+                <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:13px;">
+    <input type="checkbox" id="broadcastPersonalize"> Personalize (Dear name)
+</label>
                 <button onclick="sendBroadcast()" id="sendBroadcastBtn">Send</button>
             </div>
             <div id="mediaPreview" class="media-preview">
@@ -1523,6 +1526,9 @@ if (sectionId === 'admin-tools') {
         </select>
         <label style="display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px;">
             <input type="checkbox" id="targetedOnlineOnly"> Online users only (skip push notification)
+        </label>
+                <label style="display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px;">
+            <input type="checkbox" id="targetedPersonalize"> Personalize (Dear name)
         </label>
         <select id="targetedType" style="padding:10px 16px;border-radius:30px;background:rgba(255,255,255,0.1);color:rgb(19, 219, 146);border:1px solid rgba(255,255,255,0.2);">
             <option>Announcement</option><option>Alert</option><option>Info</option>
@@ -2474,6 +2480,7 @@ async function loadSecurityStats() {
                 formData.append('message', message || '');
                 formData.append('type', broadcastType);
                 formData.append('target', target);
+                                formData.append('personalize', document.getElementById('broadcastPersonalize').checked);
                 
                 showAlert('Uploading media broadcast...', 'info');
                 
@@ -2521,7 +2528,8 @@ async function loadSecurityStats() {
                     body: JSON.stringify({ 
                         message: message.trim(), 
                         type: broadcastType, 
-                        target: target 
+                                         target: target,
+                        personalize: document.getElementById('broadcastPersonalize').checked
                     })
                 });
                 
@@ -2601,6 +2609,7 @@ async function sendTargetedBroadcast() {
             fd.append('gender', gender);
             fd.append('country', country);
             fd.append('onlineOnly', onlineOnly);
+                       fd.append('personalize', document.getElementById('targetedPersonalize').checked);
             res = await fetch('/api/admin/broadcast-targeted-media', {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${token}` },
@@ -2615,7 +2624,8 @@ async function sendTargetedBroadcast() {
                     type,
                     gender: gender === 'all' ? null : gender,
                     country: country === 'all' ? null : country,
-                    onlineOnly
+                    onlineOnly,
+                    personalize: document.getElementById('targetedPersonalize').checked
                 })
             });
         }
