@@ -17,7 +17,7 @@ const {
 } = require('./models');
 const { userSocketsMap, onlineUsersMap, typingUsers } = require('./sockets');
 const { sendPushNotification, sendBroadcastNotification, dashboardCacheState, invalidateDashboardCache } = require('./services');
-const { sendNotices, normType } = require('./notices');
+const { sendNotices, normType, buildTexts } = require('./notices');
 
 const { io, broadcastUpload, redisClient, CACHE_KEY, CACHE_DURATION } = config;
 
@@ -51,19 +51,10 @@ async function namesFor(ids) {
 }
 
 // Template bila {name}: simu moja kwa wote. Ikiwa nayo: ujumbe wa kila mtu kivyake (makundi ya 20)
-async function sendPersonal(ids, payload) {
-    const tpl = payload.message || '';
-    if (!hasName(tpl)) return sendNotices(ids, payload);
-    const names = await namesFor(ids);
-    let total = 0;
-    for (let i = 0; i < ids.length; i += 20) {
-        const counts = await Promise.all(ids.slice(i, i + 20).map((id) =>
-            sendNotices([id], { ...payload, message: fillName(tpl, names.get(id)) }).catch(() => 0)
-        ));
-        total += counts.reduce((s, n) => s + (Number(n) || 0), 0);
-    }
-    return total;
-}
+const sendPersonal = (ids, payload) => sendNotices(ids, payload);
+
+
+
 
 // Inarudisha function (id) => maandishi ya mtu huyo
 async function makeTextFor(template, ids) {
@@ -76,19 +67,19 @@ async function pushOffline(ids, text) {
     const offline = ids.filter((id) => !userSocketsMap.has(id));
     if (!offline.length) return 0;
     try {
-        if (!hasName(text)) {
-            await sendBroadcastNotification(offline, text, null);
-        } else {
-            const names = await namesFor(offline);
-            for (let i = 0; i < offline.length; i += 10) {
-                await Promise.all(offline.slice(i, i + 10).map((id) =>
-                    sendBroadcastNotification([id], fillName(text, names.get(id)), null).catch(() => {})
-                ));
-            }
+        const texts = await buildTexts(offline, text);
+        for (let i = 0; i < offline.length; i += 10) {
+            await Promise.all(offline.slice(i, i + 10).map((id) => {
+                const t = texts.get(id);
+                return sendBroadcastNotification([id], (t && (t.translated || t.text)) || text, null).catch(() => {});
+            }));
         }
     } catch (e) { console.error('Broadcast push error:', e.message); }
     return offline.length;
 }
+
+
+
 
 // ================= DASHBOARD STATS =================
 router.get('/dashboard/stats', verifyAdmin, dashboardLimiter, async (req, res) => {
@@ -278,13 +269,15 @@ router.post('/admin/emergency-alert', verifyAdmin, async (req, res) => {
         const onlineUserIds = Array.from(onlineUsersMap.keys());
         const offlineUsers = await User.find({ _id: { $nin: onlineUserIds } }).select('_id').lean();
         const offlineUserIds = offlineUsers.map(u => u._id.toString());
-        const textFor = await makeTextFor(raw, [...onlineUserIds, ...offlineUserIds]);
+                const texts = await buildTexts([...onlineUserIds, ...offlineUserIds], raw);
+        const textFor = (id) => { const t = texts.get(id); return (t && (t.translated || t.text)) || raw; };
 
         let recipients = 0;
         for (const userId of onlineUserIds) {
             const socketIds = userSocketsMap.get(userId);
             if (socketIds) {
-                const data = { message: textFor(userId), type: 'emergency', priority: 'emergency', timestamp: new Date() };
+                                const t = texts.get(userId);
+                const data = { message: (t && t.text) || raw, translatedText: (t && t.translated) || null, type: 'emergency', priority: 'emergency', timestamp: new Date() };
                 for (const socketId of socketIds) {
                     const socket = io.sockets.sockets.get(socketId);
                     if (socket) socket.emit('emergency-alert', data);

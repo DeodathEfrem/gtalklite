@@ -1311,6 +1311,7 @@ const NoticeSchema = new mongoose.Schema({
     userId: { type: String, required: true },
     type: { type: String, enum: ['announcement', 'info', 'alert', 'targeted', 'welcome'], default: 'announcement' },
     message: { type: String, default: '' },
+        translatedText: { type: String, default: null },
     mediaType: { type: String, enum: ['text', 'image', 'video'], default: 'text' },
     mediaUrl: { type: String, default: null },
     readAt: { type: Date, default: null },
