@@ -21,6 +21,9 @@ const { createClient } = require('redis');
 
 // ================= PORT & APP INITIALIZATION =================
 const app = express();
+app.get('/logo.jpeg', (req, res) => {
+    res.sendFile(require('path').join(__dirname, 'logo.jpeg'));
+});
 app.set('trust proxy', 1);
 const server = http.createServer(app);
 
