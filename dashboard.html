@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>GtalkLite | Enterprise Admin Dashboard</title>
+   <link rel="icon" type="image/jpeg" href="/logo.jpeg">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="/socket.io/socket.io.js"></script>
@@ -942,6 +943,13 @@ body.light-mode .risk-medium { color: #b45309; }
 body.light-mode .risk-low    { color: #15803d; }
 
 
+
+
+
+
+.brand-logo { width: 34px; height: 34px; object-fit: cover; border-radius: 50%; vertical-align: middle; margin-right: 6px; -webkit-text-fill-color: initial; }
+.sidebar-logo { width: 70px; height: 70px; object-fit: cover; border-radius: 50%; margin-bottom: 10px; }
+
     </style>
     
     <script>
@@ -1501,7 +1509,11 @@ if (sectionId === 'admin-tools') {
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
     <div class="sidebar-menu" id="sidebarMenu">
         <button class="sidebar-close" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
-        <div class="sidebar-header"><h3>GtalkLite</h3><p>Enterprise Admin</p></div>
+        <div class="sidebar-header">
+   <img src="/logo.jpeg" alt="GtalkLite" class="sidebar-logo">
+    <h3>GtalkLite</h3>
+    <p>Enterprise Admin</p>
+</div>
         <div class="sidebar-nav">
             <div class="sidebar-item" onclick="showSection('user-management', document.querySelector('[data-section=user-management]')); closeSidebar();"><i class="fas fa-users"></i><span>User Management</span></div>
             <div class="sidebar-item" onclick="showSection('broadcast-center', document.querySelector('[data-section=broadcast-center]')); closeSidebar();"><i class="fas fa-bullhorn"></i><span>Broadcast Center</span></div>
@@ -1529,7 +1541,7 @@ if (sectionId === 'admin-tools') {
     <div class="navbar">
         <div class="navbar-left">
             <button class="hamburger-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
-            <h2><i class="fas fa-comment-dots"></i> GtalkLite Enterprise</h2>
+            <h2><img src="/logo.jpeg" alt="" class="brand-logo"> GtalkLite Enterprise</h2>
         </div>
         <div class="navbar-right">
             <button class="settings-btn" onclick="openSettings()"><i class="fas fa-cog"></i></button>
@@ -2524,9 +2536,9 @@ function removeTargetedMedia() {
                         else if (item.type === 'scam') typeClass = 'badge-info';
                         else if (item.type === 'spam') typeClass = 'badge-success';
                         return `<tr>
-                            <td><span class="badge ${typeClass}">${item.type.toUpperCase()}</span></td>
-                            <td>${(item.content || '').substring(0, 60)}</td>
-                            <td>${item.userName || 'Unknown'}</td>
+                           <td><span class="badge ${typeClass}">${esc(item.type.toUpperCase())}</span></td>
+<td>${esc((item.content || '').substring(0, 60))}</td>
+<td>${esc(item.userName || 'Unknown')}</td>
                             <td>${item.score}%</td>
                             <td>${new Date(item.createdAt).toLocaleString()}</td>
                             <td>
@@ -2871,13 +2883,13 @@ async function sendTargetedBroadcast() {
                 listDiv.innerHTML = data.reports.map(r => `
                     <div class="ephemeral-message-item">
                         <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);">
-                            <span>Reported by: ${r.reportedBy}</span>
+                            <span>Reported by: ${esc(r.reportedBy)}</span>
                             <span>${new Date(r.createdAt).toLocaleString()}</span>
                         </div>
                         <div style="color:var(--text-primary);margin-top:8px;">
-                            ${r.messageId?.text || '<span style="color:var(--text-muted);">[Message no longer available]</span>'}
+                            ${esc(r.messageId?.text) || '<span style="color:var(--text-muted);">[Message no longer available]</span>'}
                         </div>
-                        <div style="font-size:12px;color:var(--warning);margin-top:5px;">Reason: ${r.reason}</div>
+                        <div style="font-size:12px;color:var(--warning);margin-top:5px;">Reason: ${esc(r.reason)}</div>
                         <div style="display:flex;gap:8px;margin-top:10px;">
                             <button class="action-btn btn-delete" onclick="resolveFlaggedEphemeral('${r._id}','destroy')">Destroy Message</button>
                             <button class="action-btn btn-restore" onclick="resolveFlaggedEphemeral('${r._id}','dismiss')">Dismiss (No Action)</button>
@@ -2978,7 +2990,7 @@ async function loadFlaggedSecureStego() {
                 </div>
                 <div style="color:var(--text-primary);margin-top:8px;">
                     Message status: <span class="badge badge-info">${r.messageId?.status || 'Unavailable'}</span>
-                    ${r.messageId ? `<br><small>Sender: ${r.messageId.sender} → Receiver: ${r.messageId.receiver}</small>` : '<span style="color:var(--text-muted);"> [Message no longer available]</span>'}
+                    ${r.messageId ? `<br><small>Sender: ${esc(r.messageId.sender)}→ Receiver: ${esc(r.messageId.receiver)}</small>` : '<span style="color:var(--text-muted);"> [Message no longer available]</span>'}
                 </div>
                 <div style="font-size:12px;color:var(--warning);margin-top:5px;">Reason: ${r.reason}</div>
                 <div style="display:flex;gap:8px;margin-top:10px;">
@@ -3025,7 +3037,7 @@ async function resolveFlaggedSecureStego(reportId, action) {
             const container = document.getElementById('alertContainer');
             const alert = document.createElement('div');
             alert.className = `alert alert-${type}`;
-            alert.innerHTML = `<div>${msg}</div>`;
+           alert.textContent = msg;
             container.appendChild(alert);
             setTimeout(() => alert.remove(), 4000);
         }
@@ -3057,16 +3069,15 @@ async function resolveFlaggedSecureStego(reportId, action) {
             return '<span class="gender-badge gender-badge-unknown">❓ Unknown</span>';
         }
         
-        function getAvatarHTML(user) {
-            const photoUrl = user.photo ? `/uploads/${user.photo}` : null;
-            const initials = getInitials(user.fname || user.username, user.phoneNumber);
-            const bgColor = getColorFromName(user.fname || user.username || user.phoneNumber);
-            if (photoUrl) {
-                return `<div class="user-avatar" style="width:35px;height:35px;border-radius:50%;cursor:pointer;overflow:hidden;" onclick="showProfile('${user._id}')"><img src="${photoUrl}" style="width:100%;height:100%;object-fit:cover;"></div>`;
-            } else {
-                return `<div class="user-avatar" style="width:35px;height:35px;border-radius:50%;background:${bgColor};display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;font-weight:bold;color:white;" onclick="showProfile('${user._id}')">${initials}</div>`;
-            }
-        }
+       function getAvatarHTML(user) {
+    const photoUrl = user.photo ? `/uploads/${user.photo}` : null;
+    const initials = getInitials(user.fname || user.username, user.phoneNumber);
+    const bgColor = getColorFromName(user.fname || user.username || user.phoneNumber);
+    if (photoUrl) {
+        return `<div class="user-avatar" style="width:35px;height:35px;border-radius:50%;cursor:pointer;overflow:hidden;" onclick="showProfile('${user._id}')"><img src="${esc(photoUrl)}" style="width:100%;height:100%;object-fit:cover;"></div>`;
+    }
+    return `<div class="user-avatar" style="width:35px;height:35px;border-radius:50%;background:${bgColor};display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;font-weight:bold;color:white;" onclick="showProfile('${user._id}')">${esc(initials)}</div>`;
+}
         
               function setTheme(t) {
             const light = t === 'light';
@@ -3449,7 +3460,7 @@ function displayUsers(users) {
         return `<tr data-uid="${u._id}">
             <td><input type="checkbox" class="user-checkbox" data-id="${u._id}" onchange="updateUserSelection('${u._id}',this.checked)"></td>
             <td>${getAvatarHTML(u)}</td>
-            <td><strong>${u.fname || 'No name'}</strong> ${u.lastname || ''}</td>
+           <td><strong>${esc(u.fname || 'No name')}</strong> ${esc(u.lastname)}</td>
             <td>${esc(u.phoneNumber)}</td>
             <td>${esc(u.email) || '-'}</td>
             <td>${getGenderBadge(u.gender)}</td>
@@ -3722,9 +3733,9 @@ function filterTempRestricted() {
                 }
                 resultsDiv.innerHTML = data.backups.map(b => `
                     <div class="timeline-item">
-                        <div><strong>User:</strong> ${b.userData.fname || b.userData.phoneNumber}</div>
-                        <div><strong>Phone:</strong> ${b.userData.phoneNumber}</div>
-                        <div><strong>Deleted by:</strong> ${b.deletedBy}</div>
+                       <div><strong>User:</strong> ${esc(b.userData.fname || b.userData.phoneNumber)}</div>
+<div><strong>Phone:</strong> ${esc(b.userData.phoneNumber)}</div>
+<div><strong>Deleted by:</strong> ${esc(b.deletedBy)}</div>
                         <div><strong>Time:</strong> ${new Date(b.deletedAt).toLocaleString()}</div>
                         <button class="action-btn btn-restore" onclick="restoreDeletedUser('${b._id}')">Restore User</button>
                     </div>
@@ -4053,8 +4064,8 @@ async function loadChatConversation() {
 
             view.innerHTML = data.messages.map(m => `
                 <div style="margin-bottom:6px;">
-                    <strong>${m.sender}:</strong>
-                    ${m.text || '[Media]'}
+                  <strong>${esc(m.sender)}:</strong>
+${esc(m.text || '[Media]')}
                     <span style="font-size:10px;color:var(--text-muted);">
                         ${new Date(m.createdAt).toLocaleTimeString()}
                     </span>
@@ -4746,7 +4757,7 @@ async function resolveSupportReport(id) {
                 if (p.status === 'connected') badgeClass = 'badge-success';
                 else if (p.status === 'ringing') badgeClass = 'badge-warning';
                 else if (p.status === 'left' || p.status === 'rejected' || p.status === 'missed') badgeClass = 'badge-danger';
-                return `<div style="margin-bottom:4px;">${p.name} <small style="color:var(--text-muted);">(${p.phoneNumber})</small> <span class="badge ${badgeClass}" style="font-size:9px;">${p.status}</span></div>`;
+              return `<div style="margin-bottom:4px;">${esc(p.name)} <small style="color:var(--text-muted);">(${esc(p.phoneNumber)})</small> <span class="badge ${badgeClass}" style="font-size:9px;">${esc(p.status)}</span></div>`;
             }).join('');
         }
 
@@ -4859,7 +4870,7 @@ async function resolveSupportReport(id) {
                             <td>${c.endTime ? new Date(c.endTime).toLocaleString() : '-'}</td>
                             <td>${formatCallDuration(c.duration || 0)}</td>
                             <td><span class="badge ${statusClass}">${c.status}</span></td>
-                            <td>${endedByText}</td>
+                           <td>${esc(endedByText)}</td> 
                         </tr>`;
                 }).join('');
                 updateCallHistoryPagination(d.pagination);
