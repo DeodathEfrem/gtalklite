@@ -26,6 +26,7 @@ const {
 } = require('./services');
 
 const { io, secureStegoUpload } = config;
+const { isBlockedText, recordModeration } = require('./moderation');
 
 // ================= HELPER: EPHEMERAL DESTROY NOTIFIER =================
 async function notifyEphemeralDestroyed(sender, receiver, messageId) {
@@ -78,18 +79,8 @@ router.post('/messages/send', verifyUser, async (req, res) => {
             return res.status(403).json({ error: 'You cannot message this person' });
         }
 
-        // Moderation
-        const moderationResults = analyzeMessageContent(text);
-        let messageBlocked = false;
-        if (moderationResults) {
-            const senderInfo = await User.findById(sender).select('fname phoneNumber').lean();
-            for (const r of moderationResults) {
-                const status = r.score >= 70 ? 'blocked' : 'pending';
-                if (status === 'blocked') messageBlocked = true;
-                await ModerationLog.create({ type: r.type, content: text, userId: sender, userName: senderInfo?.fname || 'Unknown', score: r.score, matchedWords: r.matched, status });
-            }
-        }
-        if (messageBlocked) return res.status(403).json({ error: 'Message blocked by moderation system' });
+        //m
+      if (await isBlockedText(text, sender)) return res.status(403).json({ error: 'Message blocked by moderation system' });
 
         // Restriction check
         if (senderUser?.temporaryRestriction?.isRestricted && senderUser.temporaryRestriction.restrictedUntil && new Date() < new Date(senderUser.temporaryRestriction.restrictedUntil)) {
@@ -109,7 +100,7 @@ router.post('/messages/send', verifyUser, async (req, res) => {
         }
 
         const message = await Message.create({ sender, receiver, text, originalText: text, translatedText: finalTranslatedText, isShadowHidden: hidden, readBy: [], deliveredTo: [], createdAt: new Date() });
-
+        recordModeration(message).catch(console.error);
         if (hidden) return res.json({ success: true, message });
 
         await sendMessageNotification(sender, receiver, message, message._id, chatId);
@@ -682,16 +673,9 @@ router.post('/status', verifyUser, (req, res, next) => {
         const bgColor = STATUS_COLORS.includes(req.body.bgColor) ? req.body.bgColor : STATUS_COLORS[0];
 
         if (type === 'text' && !text) { drop(); return res.status(400).json({ error: 'Write something first' }); }
-        if (type === 'image' && (!file || !file.mimetype.startsWith('image/'))) {
-
-if (type === 'video' && (!file || !file.mimetype.startsWith('video/'))) {
-    drop();
-    return res.status(400).json({ error: 'Please choose a video' });
-}
-
-
+        if (type !== 'text' && (!file || !file.mimetype.startsWith(`${type}/`))) {
             drop();
-            return res.status(400).json({ error: 'Please choose an image' });
+            return res.status(400).json({ error: `Please choose a ${type}` });
         }
 
         const user = await User.findById(me).select('temporaryRestriction').lean();
@@ -1287,12 +1271,9 @@ async function createGroupMsg(req, res, g, { text, attachment, replyToId, forwar
         res.status(403).json({ error: 'Account is temporarily restricted' });
         return false;
     }
-    if (text) {
-        const mod = analyzeMessageContent(text);
-        if (mod && mod.some(r => r.score >= 70)) {
-            res.status(403).json({ error: 'Message blocked by moderation system' });
-            return false;
-        }
+      if (text && await isBlockedText(text, me)) {
+        res.status(403).json({ error: 'Message blocked by moderation system' });
+        return false;
     }
 
     let replyTo;
@@ -1325,6 +1306,8 @@ async function createGroupMsg(req, res, g, { text, attachment, replyToId, forwar
         attachment: attachment || undefined, replyTo, forwarded: !!forwarded,
         shadowHidden: hidden, private: aud.private, visibleTo: aud.visibleTo, expiresAt: aud.expiresAt, readBy: []
     });
+    recordModeration(msg).catch(console.error);
+
     await Group.updateOne({ _id: g._id }, { lastMessageAt: msg.createdAt });
     if (!hidden) await emitGroupMessage(g, msg, me);
     res.json({ success: true, message: gmsgDto(msg, { userId: me, translate: false, lang: 'en' }, new Set(), new Map()) });

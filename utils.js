@@ -79,11 +79,10 @@ const censorText = (text) => {
 };
 
 // ================= MODERATION WORD LISTS =================
-const spamKeywords = ['free money', 'click here', 'limited offer', 'act now', 'guaranteed', 'winner', 'congratulations you won'];
-const toxicKeywords = ['stupid', 'idiot', 'dumb', 'loser', 'useless', 'moron', 'nobody likes you'];
+const toxicKeywords = ['stupid', 'idiot', 'dumb', 'loser', 'useless', 'moron', 'nobody likes you', 'mjinga', 'pumbavu', 'mpumbavu'];
+const scamKeywords = ['invest now', 'verify your account', 'security alert', 'claim your prize', 'crypto opportunity', 'send money', 'tuma pesa', 'tuma hela', 'namba ya siri'];
 const hateKeywords = ['kill all', 'death to', 'wipe out', 'subhuman'];
-const scamKeywords = ['invest now', 'verify your account', 'security alert', 'claim your prize', 'crypto opportunity', 'send money'];
-
+const nsfwKeywords = ['nude', 'sex', 'porn', 'xxx', 'nsfw'];
 function analyzeMessageContent(text) {
     if (!text) return null;
     const lower = text.toLowerCase();
@@ -92,19 +91,28 @@ function analyzeMessageContent(text) {
     let spamScore = 0, spamMatches = [];
     spamKeywords.forEach(k => { if (lower.includes(k)) { spamScore += 20; spamMatches.push(k); } });
     if (/[A-Z]{5,}/.test(text)) spamScore += 10;
-    if (spamScore >= 30) results.push({ type: 'spam', score: Math.min(100, spamScore), matched: spamMatches });
+    if (spamScore >= 20) results.push({ type: 'spam', score: Math.min(100, spamScore), matched: spamMatches });
 
     let toxicScore = 0, toxicMatches = [];
     toxicKeywords.forEach(k => { if (lower.includes(k)) { toxicScore += 20; toxicMatches.push(k); } });
-    if (toxicScore >= 30) results.push({ type: 'toxic', score: Math.min(100, toxicScore), matched: toxicMatches });
+    if (toxicScore >= 20) results.push({ type: 'toxic', score: Math.min(100, toxicScore), matched: toxicMatches });
 
     let hateScore = 0, hateMatches = [];
     hateKeywords.forEach(k => { if (lower.includes(k)) { hateScore += 40; hateMatches.push(k); } });
-    if (hateScore >= 30) results.push({ type: 'hate', score: Math.min(100, hateScore), matched: hateMatches });
+    if (hateScore >= 20) results.push({ type: 'hate', score: Math.min(100, hateScore), matched: hateMatches });
 
     let scamScore = 0, scamMatches = [];
     scamKeywords.forEach(k => { if (lower.includes(k)) { scamScore += 20; scamMatches.push(k); } });
-    if (scamScore >= 30) results.push({ type: 'scam', score: Math.min(100, scamScore), matched: scamMatches });
+    if (scamScore >= 20) results.push({ type: 'scam', score: Math.min(100, scamScore), matched: scamMatches });
+
+    let nsfwScore = 0, nsfwMatches = [];
+    nsfwKeywords.forEach(k => { if (lower.includes(k)) { nsfwScore += 20; nsfwMatches.push(k); } });
+    if (nsfwScore >= 20) results.push({ type: 'nsfw', score: Math.min(100, nsfwScore), matched: nsfwMatches });
+
+    let voiceScore = 0, voiceMatches = [];
+    // Assuming voiceKeywords is defined somewhere
+    voiceKeywords.forEach(k => { if (lower.includes(k)) { voiceScore += 20; voiceMatches.push(k); } });
+    if (voiceScore >= 20) results.push({ type: 'voice', score: Math.min(100, voiceScore), matched: voiceMatches });
 
     return results.length > 0 ? results : null;
 }

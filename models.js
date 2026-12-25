@@ -679,7 +679,10 @@ const SpamLog = mongoose.model('SpamLog', SpamLogSchema);
 
 // --- Model #19: ModerationLog ---
 const ModerationLogSchema = new mongoose.Schema({
-    type: { type: String, enum: ['spam', 'toxic', 'hate', 'scam'], required: true },
+       type: { type: String, enum: ['spam', 'toxic', 'hate', 'scam', 'nsfw'], required: true },
+    media: { type: String, enum: ['text', 'image', 'audio'], default: 'text' },
+    messageId: { type: String, default: null },
+    source: { type: String, enum: ['direct', 'group'], default: 'direct' },
     content: String,
     userId: String,
     userName: String,

@@ -24,6 +24,7 @@ const { Message, User, ModerationLog } = require('./models');
 const { translateText, sendMessageNotification } = require('./services');
 
 const { io } = config;
+const { isBlockedText, recordModeration } = require('./moderation');
 
 
 const MAX_FILE = 25 * 1024 * 1024; // 25 MB (the app uses the same limit)
@@ -125,20 +126,7 @@ router.post('/messages/send-attachment', verifyUser, (req, res, next) => {
     }
 
     // Moderation (caption only)
-    if (text) {
-      const results = analyzeMessageContent(text);
-      let blocked = false;
-      if (results) {
-        const info = await User.findById(sender).select('fname').lean();
-        for (const r of results) {
-          const status = r.score >= 70 ? 'blocked' : 'pending';
-          if (status === 'blocked') blocked = true;
-          await ModerationLog.create({ type: r.type, content: text, userId: sender, userName: info?.fname || 'Unknown', score: r.score, matchedWords: r.matched, status });
-        }
-      }
-      if (blocked) { drop(); return res.status(403).json({ error: 'Message blocked by moderation system' }); }
-    }
-
+   if (text && await isBlockedText(text, sender)) return res.status(403).json({ error: 'Message blocked by moderation system' });
     // Shadow-banned, or blocked by the receiver: the message stays visible to the sender only
     const blockedByReceiver = (receiverUser.blockedUsers || []).some((b) => b.userId === sender);
     const hidden = !!senderUser?.isShadowBanned || blockedByReceiver;
@@ -160,17 +148,18 @@ try {
   return res.status(502).json({ error: 'Upload failed, try again' });
 }
 
-    const message = await Message.create({
+       const message = await Message.create({
       sender, receiver, text, originalText: text, translatedText,
       attachment: {
-       kind,
-url: uploaded.secure_url,
+        kind,
+        url: uploaded.secure_url,
         name: cleanName(file.originalname),
         size: file.size,
         mime: file.mimetype
       },
       isShadowHidden: hidden, readBy: [], deliveredTo: [], createdAt: new Date()
     });
+    recordModeration(message).catch(console.error);
 
     if (hidden) return res.json({ success: true, message });
 

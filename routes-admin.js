@@ -13,7 +13,7 @@ const { sanitizeInput, escapeRegex, addLog, logAdminActivity, recentLogs, adminA
 const { 
     User, Message, Broadcast, BroadcastMedia, Room, Call, ModerationLog, 
     SpamLog, SuspiciousLog, DeletedMessage, FeatureFlag, AuditLog, 
-       DataRequest, SystemConfig, IPLog, OtpRequest, SupportReport
+       DataRequest, SystemConfig, IPLog, OtpRequest, SupportReport, GroupMessage
 } = require('./models');
 const { userSocketsMap, onlineUsersMap, typingUsers } = require('./sockets');
 const { sendPushNotification, sendBroadcastNotification, dashboardCacheState, invalidateDashboardCache } = require('./services');
@@ -406,12 +406,12 @@ router.get('/admin/chat-messages', verifyAdmin, async (req, res) => {
 // ================= MODERATION =================
 router.get('/moderation/stats', verifyAdmin, async (req, res) => {
     try {
-        const [spam, toxic, hate, scam, pending] = await Promise.all([
-            ModerationLog.countDocuments({ type: 'spam' }), ModerationLog.countDocuments({ type: 'toxic' }),
-            ModerationLog.countDocuments({ type: 'hate' }), ModerationLog.countDocuments({ type: 'scam' }),
-            ModerationLog.countDocuments({ status: 'pending' })
+        const count = (q) => ModerationLog.countDocuments(q);
+        const [spam, toxic, hate, scam, nsfw, voice, pending] = await Promise.all([
+            count({ type: 'spam' }), count({ type: 'toxic' }), count({ type: 'hate' }), count({ type: 'scam' }),
+            count({ type: 'nsfw' }), count({ media: 'audio' }), count({ status: 'pending' })
         ]);
-        res.json({ success: true, spam, toxic, hate, scam, pending });
+        res.json({ success: true, spam, toxic, hate, scam, nsfw, voice, pending });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -426,17 +426,46 @@ router.post('/moderation/:id/action', verifyAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const { action } = req.body;
-        const token = req.headers.authorization?.split(' ')[1];
+        if (!mongoose.Types.ObjectId.isValid(id) || !['approve', 'remove', 'block'].includes(action)) {
+            return res.status(400).json({ success: false, error: 'Invalid request' });
+        }
         const item = await ModerationLog.findById(id);
-        if (!item) return res.status(404).json({ error: 'Item not found' });
-        item.status = action === 'approve' ? 'approved' : (action === 'block' ? 'blocked' : 'removed');
-        item.reviewedBy = 'Admin'; item.reviewedAt = new Date();
-        await item.save();
-        logAdminActivity(token, `Moderation ${action}`, { type: item.type, userId: item.userId });
-        res.json({ success: true, item });
-    } catch (err) { res.status(500).json({ error: err.message }); }
-});
+        if (!item) return res.status(404).json({ success: false, error: 'Item not found' });
 
+        const adminName = req.admin?.username || 'Admin';
+        const reason = `Moderation: ${item.type}`;
+        const hasMessage = mongoose.Types.ObjectId.isValid(item.messageId);
+        if (action === 'remove' && !hasMessage) return res.status(400).json({ success: false, error: 'Hakuna messageId' });
+
+        if (action !== 'approve' && hasMessage) {
+            if (item.source === 'group') {
+                await GroupMessage.findByIdAndUpdate(item.messageId, { isRecalled: true });
+            } else {
+                const msg = await Message.findById(item.messageId);
+                if (msg) {
+                    await DeletedMessage.create({ originalText: msg.text, sender: msg.sender, receiver: msg.receiver, reason, deletedBy: adminName });
+                    await Message.updateOne({ _id: msg._id }, { $set: { isBlocked: true, blockedReason: reason }, $addToSet: { deletedFor: { $each: [msg.sender, msg.receiver] } } });
+                }
+            }
+        }
+
+        if (action === 'block') {
+            const user = mongoose.Types.ObjectId.isValid(item.userId)
+                ? await User.findByIdAndUpdate(item.userId, { isBlocked: true, blockedReason: reason, blockedAt: new Date() })
+                : null;
+            if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+            for (const sid of [...(userSocketsMap.get(item.userId) || [])]) io.sockets.sockets.get(sid)?.disconnect(true);
+            invalidateDashboardCache();
+        }
+
+        item.status = { approve: 'approved', remove: 'removed', block: 'blocked' }[action];
+        item.reviewedBy = adminName;
+        item.reviewedAt = new Date();
+        await item.save();
+        await AuditLog.create({ action: `MODERATION_${action.toUpperCase()}`, adminId: req.admin?.id, adminName, targetUserId: item.userId, details: { logId: String(item._id), type: item.type }, ip: req.ip });
+        res.json({ success: true, item });
+    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
 
 // ================= SUPPORT REPORTS ("Report a problem") =================
 router.get('/admin/support-reports', verifyAdmin, async (req, res) => {

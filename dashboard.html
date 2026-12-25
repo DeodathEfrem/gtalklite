@@ -1713,8 +1713,8 @@ if (sectionId === 'admin-tools') {
             <div class="feature-card"><div class="feature-icon"><i class="fas fa-skull"></i></div><div class="feature-title">Toxicity Detection</div><div class="feature-desc">Identify harmful content</div><div class="feature-status"><span class="badge badge-warning">Monitoring</span><span id="toxicCount">0</span></div></div>
             <div class="feature-card"><div class="feature-icon"><i class="fas fa-comment-dots"></i></div><div class="feature-title">Hate Speech</div><div class="feature-desc">Detect and flag hate speech</div><div class="feature-status"><span class="badge badge-danger">Alert</span><span id="hateCount">0</span></div></div>
             <div class="feature-card"><div class="feature-icon"><i class="fas fa-user-secret"></i></div><div class="feature-title">Scam Detection</div><div class="feature-desc">Fraud and scam patterns</div><div class="feature-status"><span>🔍 Scanning</span><span id="scamCount">0</span></div></div>
-            <div class="feature-card"><div class="feature-icon"><i class="fas fa-image"></i></div><div class="feature-title">NSFW Scan</div><div class="feature-desc">Inappropriate image detection</div><div class="feature-status"><span class="badge badge-info">Active</span></div></div>
-            <div class="feature-card"><div class="feature-icon"><i class="fas fa-microphone"></i></div><div class="feature-title">Voice Moderation</div><div class="feature-desc">Audio content filtering</div><div class="feature-status"><span>🎤 Processing</span></div></div>
+            <div class="feature-card"><div class="feature-icon"><i class="fas fa-image"></i></div><div class="feature-title">NSFW Scan</div><div class="feature-desc">Inappropriate image detection</div><div class="feature-status"><span class="badge badge-info">Active</span> <span id="nsfwCount">0</span></div></div>
+            <div class="feature-card"><div class="feature-icon"><i class="fas fa-microphone"></i></div><div class="feature-title">Voice Moderation</div><div class="feature-desc">Audio content filtering</div><div class="feature-status"><span>🎤 Processing</span><span id="voiceCount">0</span></div></div>
         </div>
         <div class="filter-bar">
             <span style="color:var(--text-secondary);"><span id="pendingCount">0</span> items pending review</span>
@@ -2516,6 +2516,8 @@ function removeTargetedMedia() {
                         document.getElementById('toxicCount').innerText = data.toxic || 0;
                         document.getElementById('hateCount').innerText = data.hate || 0;
                         document.getElementById('scamCount').innerText = data.scam || 0;
+                        document.getElementById('nsfwCount').innerText = data.nsfw || 0;
+document.getElementById('voiceCount').innerText = data.voice || 0;
                         document.getElementById('pendingCount').innerText = data.pending || 0;
                     }
                 }
@@ -4613,10 +4615,10 @@ function openTempRestrictForUser(userId) {
                 else actionClass = 'badge';
                 return `<tr>
                     <td>${(activityCurrentPage - 1) * 20 + idx + 1}</td>
-                    <td><span class="badge ${actionClass}">${log.action}</span></td>
-                    <td>${log.admin}</td>
-                    <td>${log.targetUser}</td>
-                    <td>${log.details || '-'}</td>
+                    <td><span class="badge ${actionClass}">${esc(log.action)}</span></td>
+<td>${esc(log.admin)}</td>
+<td>${esc(log.targetUser)}</td>
+<td>${esc(log.details || '-')}</td>
                     <td>${log.ipAddress}</td>
                     <td>${log.timestamp ? new Date(log.timestamp).toLocaleString() : log.date + ' ' + log.time}</td>
                  </tr>`;

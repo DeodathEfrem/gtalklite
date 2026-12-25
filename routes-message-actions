@@ -14,6 +14,7 @@ const { Message, User, ModerationLog, ReadReceiptSettings } = require('./models'
 const { translateText, sendMessageNotification } = require('./services');
 
 const { io } = config;
+const { isBlockedText: isBlockedByModeration, recordModeration } = require('./moderation');
 
 const isOid = (v) => typeof v === 'string' && /^[a-f\d]{24}$/i.test(v);
 const DELETE_EVERYONE_MS = 48 * 60 * 60 * 1000; // delete for everyone: 48 hours
@@ -54,19 +55,7 @@ async function prepareSend(sender, receiver) {
   return { receiverUser, hidden: !!senderUser?.isShadowBanned || blockedByReceiver };
 }
 
-// Returns true when the moderation system blocks this text
-async function isBlockedByModeration(text, sender) {
-  const results = analyzeMessageContent(text);
-  if (!results) return false;
-  let blocked = false;
-  const info = await User.findById(sender).select('fname').lean();
-  for (const r of results) {
-    const status = r.score >= 70 ? 'blocked' : 'pending';
-    if (status === 'blocked') blocked = true;
-    await ModerationLog.create({ type: r.type, content: text, userId: sender, userName: info?.fname || 'Unknown', score: r.score, matchedWords: r.matched, status });
-  }
-  return blocked;
-}
+
 
 async function translateFor(text, prep) {
   if (!text || prep.hidden || !prep.receiverUser.appSettings?.translationEnabled) return null;
@@ -117,6 +106,7 @@ router.post('/message-actions/reply', verifyUser, async (req, res) => {
       isShadowHidden: prep.hidden, readBy: [], deliveredTo: [], createdAt: new Date()
     });
 
+    recordModeration(message).catch(console.error);
     await finishSend(sender, receiver, message, prep.hidden);
     res.json({ success: true, message });
   } catch (error) {
@@ -196,6 +186,9 @@ router.post('/message-actions/forward', verifyUser, async (req, res) => {
           forwarded: true,
           isShadowHidden: prep.hidden, readBy: [], deliveredTo: [], createdAt: new Date()
         });
+
+
+                recordModeration(message).catch(console.error);
         await finishSend(me, receiver, message, prep.hidden);
         created.push(message);
       }

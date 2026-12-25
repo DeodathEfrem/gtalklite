@@ -50,7 +50,7 @@ const messagingMetrics = {
 function initSockets(io) {
 
     // ================= SOCKET AUTHENTICATION (JWT) =================
-    io.use((socket, next) => {
+    io.use(async (socket, next) => {
         try {
             const token = socket.handshake.auth?.token || socket.handshake.query?.token;
             if (!token) {
@@ -60,6 +60,12 @@ function initSockets(io) {
             if (decoded.role !== 'user') {
                 return next(new Error('Invalid token role'));
             }
+
+const { User } = require('./models');
+const account = await User.findById(decoded.userId).select('isBlocked').lean();
+if (!account || account.isBlocked) return next(new Error('Account blocked'));
+
+
             socket.userId = decoded.userId;
             socket.userPhone = decoded.phoneNumber;
             next();
@@ -232,21 +238,16 @@ function initSockets(io) {
                 });
 
                 const sids = userSocketsMap.get(receiverId);
-                if (!sids || sids.size === 0) {
-                    await Call.updateOne({ callId }, { status: 'missed', endTime: new Date() });
-                    activeCalls.delete(callId);
-                    socket.emit('call-ended-notice', { callId, endedBy: 'system', reason: 'offline' });
-
-                                    if (!sids || sids.size === 0) {
+                      if (!sids || sids.size === 0) {
                     await Call.updateOne({ callId }, { status: 'missed', endTime: new Date() });
                     activeCalls.delete(callId);
                     socket.emit('call-ended-notice', { callId, endedBy: 'system', reason: 'offline' });
                     require('./push').notifyMissedCall(receiverId, callerUser?.fname || callerUser?.phoneNumber || 'Someone', callType).catch(() => {});
                     return;
                 }
-                    return;
-                }
 
+
+                
                 const from = {
                     id: socket.userId,
                     fname: callerUser?.fname || '',
