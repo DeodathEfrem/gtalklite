@@ -90,6 +90,16 @@ async function buildTexts(userIds, template, { translate = true, personalize = t
         }
     }
 
+
+
+    console.log('NOTICE LANGS:', ids.slice(0, 20).map(id => ({
+    id,
+    lugha: langOf(id),
+    settings: byId.get(id)?.appSettings,
+    appLang: appLangs.get(id)
+})), 'Translated:', [...byLang.keys()]);
+
+
     for (const id of ids) {
         const u = byId.get(id);
         const name = u ? unescapeHtml(u.fname).trim() : '';
