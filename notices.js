@@ -38,6 +38,19 @@ const fillName = (t, name) => String(t).replace(NAME_RE, () => name || 'friend')
 
 
 
+// Fallback: tafsiri kila kipande kando, kisha unganisha kwa NAME_TOKEN
+async function translateSegments(tpl, lang, translateText) {
+    const out = [];
+    for (const p of tpl.split(NAME_RE)) {
+        const m = p.match(/^(\s*)([\s\S]*?)(\s*)$/);
+        if (!m[2]) { out.push(p); continue; }
+        const r = await translateText(m[2], lang);
+        if (!r?.success || !r.translatedText) return null;
+        out.push(m[1] + String(r.translatedText) + m[3]);
+    }
+    return out.join(NAME_TOKEN);
+}
+
 
 async function buildTexts(userIds, template, { translate = true, personalize = true } = {}) {
     const ids = [...new Set((userIds || []).map(String))];
@@ -61,12 +74,13 @@ async function buildTexts(userIds, template, { translate = true, personalize = t
     const appLangs = new Map(prefs.map((p) => [p.userId, p.prefs && p.prefs.appLang]));
 
     // Lugha: 1) ya tafsiri (ikiwa imewashwa) 2) ya app 3) appSettings.language isiyo default
-    const langOf = (id) => {
+      const langOf = (id) => {
         const s = byId.get(id)?.appSettings || {};
+        if (appLangs.get(id)) return appLangs.get(id);          // lugha ya app aliyochagua
         if (s.translationEnabled) return s.language || 'en';
-        if (appLangs.get(id)) return appLangs.get(id);
         return s.language && s.language !== 'en' ? s.language : null;
     };
+
 
     const byLang = new Map();
     const langs = wantsTranslate ? [...new Set(ids.map(langOf).filter(Boolean))] : [];
@@ -80,12 +94,15 @@ async function buildTexts(userIds, template, { translate = true, personalize = t
                     console.warn(`Notice translate failed [${lang}]:`, r?.error || r);
                     continue;
                 }
-                const t = String(r.translatedText);
+                let t = String(r.translatedText);
                 if (personal && !new RegExp(NAME_TOKEN, 'i').test(t)) {
-                    console.warn(`Notice translate [${lang}]: the name tag is lost:`, t);
-                    continue;
+                    console.warn(`Notice translate [${lang}]: name tag lost, retrying by segments`);
+                    t = await translateSegments(tpl, lang, translateText);
+                    if (!t) continue;
                 }
                 if (t.trim().toLowerCase() !== src.trim().toLowerCase()) byLang.set(lang, t);
+
+                
             } catch (e) { console.error(`Notice translate error [${lang}]:`, e.message); }
         }
     }
