@@ -74,11 +74,14 @@ async function buildTexts(userIds, template, { translate = true, personalize = t
     const appLangs = new Map(prefs.map((p) => [p.userId, p.prefs && p.prefs.appLang]));
 
     // Lugha: 1) ya tafsiri (ikiwa imewashwa) 2) ya app 3) appSettings.language isiyo default
-      const langOf = (id) => {
+    // Kipaumbele: lugha ya tafsiri aliyoweka mtumiaji, kisha lugha ya app (ikiwa si 'en' ya default)
+    const langOf = (id) => {
         const s = byId.get(id)?.appSettings || {};
-        if (appLangs.get(id)) return appLangs.get(id);          // lugha ya app aliyochagua
+        const app = appLangs.get(id);
         if (s.translationEnabled) return s.language || 'en';
-        return s.language && s.language !== 'en' ? s.language : null;
+        if (s.language && s.language !== 'en') return s.language;
+        if (app && app !== 'en') return app;
+        return null;
     };
 
 
@@ -102,7 +105,7 @@ async function buildTexts(userIds, template, { translate = true, personalize = t
                 }
                 if (t.trim().toLowerCase() !== src.trim().toLowerCase()) byLang.set(lang, t);
 
-                
+
             } catch (e) { console.error(`Notice translate error [${lang}]:`, e.message); }
         }
     }
