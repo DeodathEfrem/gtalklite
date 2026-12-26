@@ -83,6 +83,7 @@ const toxicKeywords = ['stupid', 'idiot', 'dumb', 'loser', 'useless', 'moron', '
 const scamKeywords = ['invest now', 'verify your account', 'security alert', 'claim your prize', 'crypto opportunity', 'send money', 'tuma pesa', 'tuma hela', 'namba ya siri'];
 const hateKeywords = ['kill all', 'death to', 'wipe out', 'subhuman'];
 const nsfwKeywords = ['nude', 'sex', 'porn', 'xxx', 'nsfw'];
+const spamKeywords = ['free money', 'click here', 'win big', 'limited offer', 'act now', 'buy followers', 'bure kabisa', 'bonyeza hapa', 'zawadi bure'];
 function analyzeMessageContent(text) {
     if (!text) return null;
     const lower = text.toLowerCase();
@@ -109,10 +110,7 @@ function analyzeMessageContent(text) {
     nsfwKeywords.forEach(k => { if (lower.includes(k)) { nsfwScore += 20; nsfwMatches.push(k); } });
     if (nsfwScore >= 20) results.push({ type: 'nsfw', score: Math.min(100, nsfwScore), matched: nsfwMatches });
 
-    let voiceScore = 0, voiceMatches = [];
-    // Assuming voiceKeywords is defined somewhere
-    voiceKeywords.forEach(k => { if (lower.includes(k)) { voiceScore += 20; voiceMatches.push(k); } });
-    if (voiceScore >= 20) results.push({ type: 'voice', score: Math.min(100, voiceScore), matched: voiceMatches });
+
 
     return results.length > 0 ? results : null;
 }
