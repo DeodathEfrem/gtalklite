@@ -2,6 +2,7 @@
 //  groupcalls.js — Simu za vikundi (WebRTC mesh): ishara, orodha ya washiriki, kuita, vikomo
 // ============================================================
 const crypto = require('crypto');
+const { getRestriction } = require('./restriction');
 
 const VIDEO_MAX = 6;   // watu wa video
 const VOICE_MAX = 12;  // watu wote kwenye simu (mesh haiwezi zaidi ya hapa kwa uhakika)
@@ -122,6 +123,10 @@ async function startCall(io, socket, data) {
     const fail = (code, extra) => socket.emit('gcall-error', { groupId, code, ...(extra || {}) });
     if (!isOid(groupId) || !['voice', 'video'].includes(type)) return fail('invalid');
     if (byUser.has(uid)) return fail('busy');
+
+    const r = await getRestriction(uid);
+if (r) return fail('restricted', r);
+
     const g = await Group.findOne({ _id: groupId, 'members.userId': uid }).select('name photo members.userId').lean();
     if (!g) return fail('forbidden');
     if (calls.has(groupId)) { const cur = calls.get(groupId); return fail('active', { callId: cur.id, type: cur.type }); }
@@ -167,6 +172,12 @@ async function joinCall(io, socket, data) {
     if (byUser.has(uid) && byUser.get(uid) !== groupId) return fail('busy');
     const member = await Group.findOne({ _id: groupId, 'members.userId': uid }).select('_id').lean();
     if (!member) return fail('forbidden');
+
+    if (!c.ringing.has(uid) && !c.participants.has(uid)) {
+    const r = await getRestriction(uid);
+    if (r) { socket.emit('gcall-error', { groupId, code: 'restricted', ...r }); return; }
+    if (calls.get(groupId) !== c) return fail('gone');
+}
 
     const already = c.participants.has(uid);
     const m = mode === 'video' && c.type === 'video' ? 'video' : 'voice';
@@ -224,6 +235,9 @@ async function ringMore(io, socket, data) {
     const { groupId, callId, userIds } = data || {};
     const c = calls.get(groupId);
     if (!c || c.id !== callId || !c.participants.has(socket.userId) || !Array.isArray(userIds)) return;
+
+    const r = await getRestriction(socket.userId);
+if (r) { socket.emit('gcall-error', { groupId, code: 'restricted', ...r }); return; }
     const ids = userIds.filter(id => c.memberIds.includes(id)).slice(0, 20);
     const [byBrief] = await briefs([c.by]);
     const fresh = ringUsers(io, c, ids, await incomingPayload(c, byBrief));

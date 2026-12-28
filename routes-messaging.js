@@ -12,6 +12,8 @@ const bcrypt = require('bcrypt');
 
 const config = require('./config');
 const { verifyUser, verifyAdmin } = require('./middleware');
+
+const { blockIfRestricted } = require('./restriction');
 const { sanitizeInput, addLog, logAdminActivity, analyzeMessageContent } = require('./utils');
 const { 
     Message, EditHistory, Pin, SavedMessage, Poll, Event, LocationShare, 

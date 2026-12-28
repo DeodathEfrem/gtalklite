@@ -6,6 +6,7 @@
 const jwt = require('jsonwebtoken');
 const config = require('./config');
 const { addLog } = require('./utils');
+const { getRestriction } = require('./restriction');
 
 // ================= STATE VARIABLES (Zina-exportiwa kwa ajili ya routes) =================
 const userSocketsMap = new Map();
@@ -211,6 +212,12 @@ if (!account || account.isBlocked) return next(new Error('Account blocked'));
                 const { callId, callType, receiverId } = data || {};
                 if (!callId || typeof callId !== 'string' || !['voice', 'video'].includes(callType)) return;
                 if (!receiverId || !/^[a-f\d]{24}$/i.test(receiverId) || receiverId === socket.userId) return;
+
+                const r = await getRestriction(socket.userId);
+if (r) {
+    socket.emit('call-ended-notice', { callId, endedBy: 'system', reason: 'restricted', ...r });
+    return;
+}
 
                 const { User, Call } = require('./models');
                 const [callerUser, receiverUser] = await Promise.all([
