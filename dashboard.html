@@ -4236,9 +4236,9 @@ if (!userId) return;
                 ${data.devices.map(d => `
                     <tr>
                         <td><i class="fas ${d.deviceInfo?.platform === 'ios' ? 'fa-apple' : d.deviceInfo?.platform === 'android' ? 'fa-android' : 'fa-globe'}"></i> ${d.deviceInfo?.platform || 'unknown'}</td>
-                        <td>${d.deviceInfo?.model || '-'}</td>
-                        <td>${d.deviceInfo?.appVersion || '-'}</td>
-                        <td>${d.deviceInfo?.osVersion || '-'}</td>
+                        <td>${esc(d.deviceInfo?.model || '-')}</td>
+<td>${esc(d.deviceInfo?.appVersion || '-')}</td>
+<td>${esc(d.deviceInfo?.osVersion || '-')}</td>
                         <td>${d.isActive ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-danger">Revoked</span>'}</td>
                         <td>${new Date(d.lastUsed).toLocaleString()}</td>
                         <td>${d.isActive ? `<button class="action-btn btn-delete" onclick="revokeDevice('${d.token}', '${userId}')">Revoke</button>` : '-'}</td>

@@ -13,7 +13,8 @@ const { sanitizeInput, escapeRegex, addLog, logAdminActivity, recentLogs, adminA
 const { 
     User, Message, Broadcast, BroadcastMedia, Room, Call, ModerationLog, 
     SpamLog, SuspiciousLog, DeletedMessage, FeatureFlag, AuditLog, 
-       DataRequest, SystemConfig, IPLog, OtpRequest, SupportReport, GroupMessage
+       DataRequest, SystemConfig, IPLog, OtpRequest, SupportReport, GroupMessage,
+       Session, FCMToken
 } = require('./models');
 const { userSocketsMap, onlineUsersMap, typingUsers } = require('./sockets');
 const { sendPushNotification, sendBroadcastNotification, dashboardCacheState, invalidateDashboardCache } = require('./services');
@@ -739,5 +740,52 @@ router.put('/admin/feature-flags/:name', verifyAdmin, async (req, res) => {
         res.json({ success: true, flag });
     } catch (err) { res.status(500).json({ success: false, error: err.message }); }
 });
+
+
+
+// ================= DEVICE HISTORY =================
+router.get('/fcm/devices/:userId', verifyAdmin, async (req, res) => {
+    try {
+        const { userId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(userId)) return res.status(400).json({ success: false, error: 'Invalid user ID' });
+
+        const [sessions, tokens, user] = await Promise.all([
+            Session.find({ userId }).sort({ lastActive: -1 }).lean(),
+            FCMToken.find({ userId }).sort({ lastUsed: -1 }).lean(),
+            User.findById(userId).select('fcmTokens').lean()
+        ]);
+
+        const platformOf = (s) => /iphone|ipad|ios/i.test(s) ? 'ios' : /android/i.test(s) ? 'android' : 'web';
+
+        const devices = [
+            ...sessions.map(s => ({
+                token: `session:${s._id}`,
+                deviceInfo: { platform: platformOf(s.device || ''), model: s.device },
+                isActive: !s.revoked,
+                lastUsed: s.lastActive
+            })),
+            ...tokens.map(t => ({ token: `fcm:${t._id}`, deviceInfo: t.deviceInfo, isActive: t.isActive, lastUsed: t.lastUsed })),
+            ...(user?.fcmTokens || []).map(t => ({ token: `user:${t._id}`, deviceInfo: t.deviceInfo, isActive: t.isActive, lastUsed: t.lastUsed }))
+        ];
+
+        res.json({ success: true, devices });
+    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+router.delete('/fcm/devices/:key', verifyAdmin, async (req, res) => {
+    try {
+        const [source, id] = req.params.key.split(':');
+        if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ success: false, error: 'Invalid device' });
+
+        let result;
+        if (source === 'session') result = await Session.updateOne({ _id: id }, { revoked: true });
+        else if (source === 'fcm') result = await FCMToken.updateOne({ _id: id }, { isActive: false });
+        else if (source === 'user') result = await User.updateOne({ 'fcmTokens._id': id }, { $set: { 'fcmTokens.$.isActive': false } });
+
+        if (!result?.matchedCount) return res.status(404).json({ success: false, error: 'Device not found' });
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
 
 module.exports = router;
