@@ -1435,7 +1435,7 @@ if (sectionId === 'admin-tools') {
         </div>
         <div class="audit-modal-body">
             <div class="filter-bar" style="margin-bottom:20px; padding:0;">
-                <input type="text" id="shadowBanUserId" placeholder="Enter User ID...">
+               <input type="text" id="shadowBanUserId" placeholder="Phone number or name...">
                 <button onclick="loadShadowBanStatus()">Check Status</button>
             </div>
             <div id="shadowBanResults"><div class="loading">Enter a User ID to check shadow-ban status</div></div>
@@ -4348,9 +4348,9 @@ if (!userId) return;
         const u = data.user;
         resultsDiv.innerHTML = `
             <div style="padding:15px;background:rgba(255,255,255,0.05);border-radius:12px;margin-bottom:15px;">
-                <strong>${u.fname || u.phoneNumber}</strong> (${u.phoneNumber})<br>
+                <strong>${esc(u.fname || u.phoneNumber)}</strong> (${esc(u.phoneNumber)})<br>
                 Status: ${u.isShadowBanned ? '<span class="badge badge-danger">🚫 Shadow Banned</span>' : '<span class="badge badge-success">Not Banned</span>'}
-                ${u.isShadowBanned ? `<br><small>Reason: ${u.shadowBanReason || 'No reason'} | Since: ${u.shadowBannedAt ? new Date(u.shadowBannedAt).toLocaleString() : '-'} | By: ${u.shadowBannedBy || '-'}</small>` : ''}
+               ${u.isShadowBanned ? `<br><small>Reason: ${esc(u.shadowBanReason || 'No reason')} | Since: ${u.shadowBannedAt ? new Date(u.shadowBannedAt).toLocaleString() : '-'} | By: ${esc(u.shadowBannedBy || '-')}</small>` : ''}
             </div>
             <div style="display:flex;gap:10px;">
                 ${!u.isShadowBanned
@@ -4571,8 +4571,8 @@ async function loadTempRestrictedList() {
             return `
                 <div class="timeline-item" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
                     <div>
-                        <strong>${u.fname || u.phoneNumber}</strong> (${u.phoneNumber})<br>
-                        <small style="color:var(--text-secondary);">Reason: ${r.reason || 'No reason'} | By: ${r.restrictedBy || '-'}</small><br>
+                      <strong>${esc(u.fname || u.phoneNumber)}</strong> (${esc(u.phoneNumber)})<br>
+<small style="color:var(--text-secondary);">Reason: ${esc(u.shadowBanReason || 'No reason')} | By: ${esc(u.shadowBannedBy || '-')}</small><br>
                         <small style="color:var(--warning);">⏳ ${formatDuration(remainingMs)} remaining</small>
                     </div>
                     <div>
