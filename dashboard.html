@@ -1401,7 +1401,7 @@ if (sectionId === 'admin-tools') {
         </div>
         <div class="audit-modal-body">
             <div class="filter-bar" style="margin-bottom:20px; padding:0;">
-                <input type="text" id="deviceHistoryUserId" placeholder="Enter User ID...">
+                <input type="text" id="deviceHistoryUserId" placeholder="Phone number or name...">
                 <button onclick="loadDeviceHistory()">Load Devices</button>
             </div>
             <div id="deviceHistoryResults"><div class="loading">Enter a User ID to view devices</div></div>
@@ -1418,7 +1418,7 @@ if (sectionId === 'admin-tools') {
         </div>
         <div class="audit-modal-body">
             <div class="filter-bar" style="margin-bottom:20px; padding:0;">
-                <input type="text" id="ipHistoryUserId" placeholder="Enter User ID...">
+                <input type="text" id="ipHistoryUserId" placeholder="Phone number or name...">
                 <button onclick="loadIpHistory()">Load IP History</button>
             </div>
             <div id="ipHistoryResults"><div class="loading">Enter a User ID to view IP history</div></div>
@@ -1457,7 +1457,7 @@ if (sectionId === 'admin-tools') {
         </div>
         <div class="audit-modal-body">
             <div class="filter-bar" style="margin-bottom:20px; padding:0;">
-                <input type="text" id="tempRestrictUserId" placeholder="Enter User ID...">
+                <input type="text" id="tempRestrictUserId" placeholder="Phone number or name...">
                 <button onclick="loadTempRestrictStatus()">Check Status</button>
             </div>
             
@@ -4217,9 +4217,9 @@ function openDeviceHistory() {
 }
 
 async function loadDeviceHistory() {
-    const userId = document.getElementById('deviceHistoryUserId').value.trim();
-    const resultsDiv = document.getElementById('deviceHistoryResults');
-    if (!userId) { resultsDiv.innerHTML = '<div class="loading">⚠️ Enter a User ID</div>'; return; }
+   const resultsDiv = document.getElementById('deviceHistoryResults');
+const userId = await resolveUserId('deviceHistoryUserId', resultsDiv, loadDeviceHistory);
+if (!userId) return;
     resultsDiv.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading devices...</div>';
     try {
         const res = await fetch(`/api/fcm/devices/${userId}`, { headers: { 'Authorization': `Bearer ${token}` } });
@@ -4267,9 +4267,9 @@ function openIpHistory() {
 }
 
 async function loadIpHistory() {
-    const userId = document.getElementById('ipHistoryUserId').value.trim();
-    const resultsDiv = document.getElementById('ipHistoryResults');
-    if (!userId) { resultsDiv.innerHTML = '<div class="loading">⚠️ Enter a User ID</div>'; return; }
+const resultsDiv = document.getElementById('ipHistoryResults');
+const userId = await resolveUserId('ipHistoryUserId', resultsDiv, loadIpHistory);
+if (!userId) return;
     resultsDiv.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading IP history...</div>';
     try {
         const res = await fetch(`/api/users/${userId}/ip-history` , { headers: { 'Authorization': `Bearer ${token}` } });
@@ -4416,10 +4416,10 @@ function formatDuration(ms) {
 
 
 async function loadTempRestrictStatus() {
-    const userId = document.getElementById('tempRestrictUserId').value.trim();
-    const resultsDiv = document.getElementById('tempRestrictResults');
-    if (tempRestrictCountdownInterval) { clearInterval(tempRestrictCountdownInterval); tempRestrictCountdownInterval = null; }
-    if (!userId) { resultsDiv.innerHTML = '<div class="loading">⚠️ Enter a User ID</div>'; return; }
+  const resultsDiv = document.getElementById('tempRestrictResults');
+if (tempRestrictCountdownInterval) { clearInterval(tempRestrictCountdownInterval); tempRestrictCountdownInterval = null; }
+const userId = await resolveUserId('tempRestrictUserId', resultsDiv, loadTempRestrictStatus);
+if (!userId) return;
     resultsDiv.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading status...</div>';
     try {
         const res = await fetch(`/api/users/${userId}`, { headers: { 'Authorization': `Bearer ${token}` } });
@@ -4531,8 +4531,8 @@ async function loadShadowBannedList() {
         container.innerHTML = data.users.map(u => `
             <div class="timeline-item" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
                 <div>
-                    <strong>${u.fname || u.phoneNumber}</strong> (${u.phoneNumber})<br>
-                    <small style="color:var(--text-secondary);">Reason: ${u.shadowBanReason || 'No reason'} | By: ${u.shadowBannedBy || '-'}</small><br>
+           <strong>${esc(u.fname || u.phoneNumber)}</strong> (${esc(u.phoneNumber)})<br>
+<small style="color:var(--text-secondary);">Reason: ${esc(u.shadowBanReason || 'No reason')} | By: ${esc(u.shadowBannedBy || '-')}</small><br>
                     <small style="color:var(--text-muted);">Since: ${u.shadowBannedAt ? new Date(u.shadowBannedAt).toLocaleString() : '-'}</small>
                 </div>
                 <div>
@@ -4572,7 +4572,7 @@ async function loadTempRestrictedList() {
                 <div class="timeline-item" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
                     <div>
                       <strong>${esc(u.fname || u.phoneNumber)}</strong> (${esc(u.phoneNumber)})<br>
-<small style="color:var(--text-secondary);">Reason: ${esc(u.shadowBanReason || 'No reason')} | By: ${esc(u.shadowBannedBy || '-')}</small><br>
+<small style="color:var(--text-secondary);">Reason: ${esc(r.reason || 'No reason')} | By: ${esc(r.restrictedBy || '-')}</small><br>
                         <small style="color:var(--warning);">⏳ ${formatDuration(remainingMs)} remaining</small>
                     </div>
                     <div>
