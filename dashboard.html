@@ -4302,6 +4302,33 @@ async function loadIpHistory() {
     }
 }
 
+
+async function resolveUserId(inputId, box, next) {
+    const input = document.getElementById(inputId);
+    const q = input.value.trim();
+    const say = (t) => { box.innerHTML = `<div class="loading">${esc(t)}</div>`; return null; };
+    if (!q) return say('Enter a phone number or name');
+    if (/^[a-f\d]{24}$/i.test(q)) return q;
+
+    // 0712... inakuwa 712... ili ilingane na 255712...
+    const term = /^\+?[\d\s-]{7,}$/.test(q) ? q.replace(/\D/g, '').replace(/^0/, '') : q;
+    say('Searching...');
+    try {
+        const { ok, data } = await callApi(`/api/users?page=1&limit=10&filter=all&search=${encodeURIComponent(term)}`);
+        if (!ok || !data.success) return say(data.error || 'Search failed');
+        const users = data.users || [];
+        if (!users.length) return say('No user found');
+        if (users.length === 1) { input.value = users[0]._id; return users[0]._id; }
+
+        box.innerHTML = users.map(u => `<div class="timeline-item">
+            ${esc(u.fname)} ${esc(u.lastname)} (${esc(u.phoneNumber)})
+            <button class="action-btn btn-view" data-pick="${esc(u._id)}">Select</button></div>`).join('');
+        box.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { input.value = b.dataset.pick; next(); });
+        return null;
+    } catch (e) { return say('Error: ' + e.message); }
+}
+
+
 // ================= SHADOW BAN =================
 function openShadowBan() {
     document.getElementById('shadowBanModal').classList.add('active');
@@ -4309,9 +4336,9 @@ function openShadowBan() {
 }
 
 async function loadShadowBanStatus() {
-    const userId = document.getElementById('shadowBanUserId').value.trim();
-    const resultsDiv = document.getElementById('shadowBanResults');
-    if (!userId) { resultsDiv.innerHTML = '<div class="loading">⚠️ Enter a User ID</div>'; return; }
+  const resultsDiv = document.getElementById('shadowBanResults');
+const userId = await resolveUserId('shadowBanUserId', resultsDiv, loadShadowBanStatus);
+if (!userId) return;
     resultsDiv.innerHTML = '<div class="loading"><i class="fas fa-spinner fa-spin"></i> Loading status...</div>';
     try {
         const res = await fetch(`/api/users/${userId}`, { headers: { 'Authorization': `Bearer ${token}` } });
