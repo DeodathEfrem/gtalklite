@@ -4962,6 +4962,34 @@ async function resolveSupportReport(id) {
             });
         }
         
+
+async function showSecurityList(title, url) {
+    const modal = document.getElementById('userFeatureModal');
+    const box = document.getElementById('userFeatureResults');
+    document.getElementById('userFeatureModalTitle').textContent = title;
+    modal.querySelector('.filter-bar').style.display = 'none';
+    modal.classList.add('active');
+    box.innerHTML = '<div class="loading">Loading...</div>';
+    try {
+        const { ok, data } = await callApi(url);
+        if (!ok || !data.success) throw new Error(data.error || 'Failed to load');
+        box.innerHTML = data.details.map(d => `<div class="timeline-item">
+            <strong>${esc(d.name)}</strong><br>${esc(d.info)}<br>
+            <small>${new Date(d.time).toLocaleString()}</small><br>
+            <button class="action-btn btn-block" data-id="${esc(d.userId)}" data-name="${esc(d.name)}">Block</button>
+        </div>`).join('') || '<div class="loading">Hakuna tukio</div>';
+        box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => blockUser(b.dataset.id, true, b.dataset.name, b));
+    } catch (e) {
+        box.innerHTML = `<div class="loading">Error: ${esc(e.message)}</div>`;
+    }
+}
+document.getElementById('geoipThreatCount').closest('.feature-card').onclick =
+    () => showSecurityList('GeoIP Threats', '/api/security/geoip-threats');
+document.getElementById('impossibleLoginCount').closest('.feature-card').onclick =
+    () => showSecurityList('Impossible Logins', '/api/security/impossible-logins');
+
+
+
 // Initialize
         loadTheme();
         initSocket();

@@ -9,11 +9,12 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
+const sessions = require('./sessions');
 
 const config = require('./config');
 const { verifyUser, verifyAdmin, strictLimiter } = require('./middleware');
 const { sanitizeInput, validatePhoneNumber, addLog, recordUserIP, logAdminActivity, escapeRegex } = require('./utils');
-const { User, OtpRequest, DeletedUserBackup, AuditLog, ContactSync, IPLog } = require('./models');
+const { User, OtpRequest, DeletedUserBackup, AuditLog, ContactSync, IPLog, Session } = require('./models');
 const { userSocketsMap, onlineUsersMap } = require('./sockets');
 const { registerFCMToken, removeFCMToken, getUserNotificationSettings, updateNotificationSettings } = require('./services');
 
@@ -65,7 +66,7 @@ function signUserToken(user) {
 }
 
 // ================= ADMIN LOGIN & LOGOUT =================
-router.post('/admin/login', async (req, res) => {
+router.post('/admin/login', strictLimiter, async (req, res) => {
     const { password, dashboard } = req.body;
     const targetDashboard = dashboard || 'admin';
     let isValid = false;
@@ -563,6 +564,10 @@ router.post('/admin/logout-user/:userId', verifyAdmin, userLock, async (req, res
             userSocketsMap.delete(user._id.toString());
             onlineUsersMap.delete(user._id.toString());
         }
+
+const active = await Session.find({ userId: user._id.toString(), revoked: false });
+for (const s of active) await sessions.revoke(io, s);
+
         user.isOnline = false;
         user.lastSeen = new Date();
         await user.save();

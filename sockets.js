@@ -67,6 +67,10 @@ const account = await User.findById(decoded.userId).select('isBlocked').lean();
 if (!account || account.isBlocked) return next(new Error('Account blocked'));
 
 
+
+const sess = await require('./sessions').touchSession(decoded.userId, token, { headers: socket.handshake.headers, ip: socket.handshake.address });
+if (sess.revoked) return next(new Error('Session ended'));
+
             socket.userId = decoded.userId;
             socket.userPhone = decoded.phoneNumber;
             next();

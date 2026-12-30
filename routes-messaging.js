@@ -14,7 +14,7 @@ const config = require('./config');
 const { verifyUser, verifyAdmin } = require('./middleware');
 
 const { blockIfRestricted } = require('./restriction');
-const { sanitizeInput, addLog, logAdminActivity, analyzeMessageContent } = require('./utils');
+const { sanitizeInput, addLog, logAdminActivity, analyzeMessageContent, checkMessageSpam } = require('./utils');
 const { 
     Message, EditHistory, Pin, SavedMessage, Poll, Event, LocationShare, 
     ReadReceiptSettings, MessageRecall, User, ModerationLog, 
@@ -82,6 +82,8 @@ router.post('/messages/send', verifyUser, async (req, res) => {
         }
 
         //m
+
+        if (checkMessageSpam(sender)) return res.status(429).json({ error: 'You are sending messages too fast. Please wait a minute.' });
       if (await isBlockedText(text, sender)) return res.status(403).json({ error: 'Message blocked by moderation system' });
 
         // Restriction check
@@ -1273,6 +1275,11 @@ async function createGroupMsg(req, res, g, { text, attachment, replyToId, forwar
         res.status(403).json({ error: 'Account is temporarily restricted' });
         return false;
     }
+
+    if (checkMessageSpam(me)) {
+    res.status(429).json({ error: 'You are sending messages too fast. Please wait a minute.' });
+    return false;
+}
       if (text && await isBlockedText(text, me)) {
         res.status(403).json({ error: 'Message blocked by moderation system' });
         return false;

@@ -7,6 +7,8 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 
+const sessions = require('./sessions');
+
 const config = require('./config');
 const { verifyAdmin, dashboardLimiter } = require('./middleware');
 const { sanitizeInput, escapeRegex, addLog, logAdminActivity, recentLogs, adminActivityLogs } = require('./utils');
@@ -778,7 +780,10 @@ router.delete('/fcm/devices/:key', verifyAdmin, async (req, res) => {
         if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ success: false, error: 'Invalid device' });
 
         let result;
-        if (source === 'session') result = await Session.updateOne({ _id: id }, { revoked: true });
+if (source === 'session') {
+    const doc = await Session.findById(id);
+    if (doc) { await sessions.revoke(io, doc); result = { matchedCount: 1 }; }
+}
         else if (source === 'fcm') result = await FCMToken.updateOne({ _id: id }, { isActive: false });
         else if (source === 'user') result = await User.updateOne({ 'fcmTokens._id': id }, { $set: { 'fcmTokens.$.isActive': false } });
 

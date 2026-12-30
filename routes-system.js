@@ -788,15 +788,29 @@ router.post('/system/storage-scan-now', verifySystemAdmin, async (req, res) => {
     res.json({ success: true, message: 'Scan completed successfully' });
 });
 
+async function userNames(ids) {
+    const valid = [...new Set(ids.map(String))].filter(id => mongoose.Types.ObjectId.isValid(id));
+    const users = await User.find({ _id: { $in: valid } }).select('fname phoneNumber').lean();
+    return new Map(users.map(u => [String(u._id), `${u.fname || 'No name'} (${u.phoneNumber})`]));
+}
+
+
 // ================= SECURITY DASHBOARD =================
 router.get('/security/geoip-threats', verifyAdmin, async (req, res) => {
     try {
         const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-        const suspiciousCount = await IPLog.countDocuments({
-            createdAt: { $gte: since },
-            $or: [{ 'location.country': 'Unknown' }, { 'location.source': 'fallback' }]
-        });
-        res.json({ success: true, suspiciousCount });
+      const query = {
+    createdAt: { $gte: since },
+    $or: [{ 'location.country': 'Unknown' }, { 'location.source': 'fallback' }]
+};
+const [suspiciousCount, logs] = await Promise.all([
+    IPLog.countDocuments(query),
+    IPLog.find(query).sort({ createdAt: -1 }).limit(50).lean()
+]);
+const names = await userNames(logs.map(l => l.userId));
+res.json({ success: true, suspiciousCount, details: logs.map(l => ({
+    userId: l.userId, name: names.get(String(l.userId)) || 'Unknown', info: `IP: ${l.ip}`, time: l.createdAt
+})) });
     } catch (err) { 
         res.status(500).json({ error: err.message }); 
     }
@@ -828,7 +842,13 @@ router.get('/security/impossible-logins', verifyAdmin, async (req, res) => {
                 details.push({ userId, distanceKm: Math.round(distanceKm), hoursDiff: parseFloat(hoursDiff.toFixed(2)), speedKmh: Math.round(speedKmh), from: previous.location, to: latest.location, fromTime: previous.createdAt, toTime: latest.createdAt });
             }
         }
-        res.json({ success: true, flaggedCount, details: details.slice(0, 50) });
+       const top = details.slice(0, 50);
+const names = await userNames(top.map(d => d.userId));
+res.json({ success: true, flaggedCount, details: top.map(d => ({
+    ...d, name: names.get(String(d.userId)) || 'Unknown',
+    info: `${d.distanceKm} km ndani ya saa ${d.hoursDiff}`, time: d.toTime
+})) });
+
     } catch (err) { 
         res.status(500).json({ error: err.message }); 
     }
