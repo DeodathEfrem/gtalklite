@@ -18,7 +18,7 @@ const {
     User, Message, Call, Room, TranslationLog, ModerationLog, CrashReport, 
     ClientPerformanceSample, DataRequest, SystemConfig, AuditLog, 
     DbGrowthSnapshot, LoadSnapshot, SystemReportSnapshot, FeatureFlag, 
-    StorageScan, IPLog
+    StorageScan, IPLog, Session
 } = require('./models');
 
 const sockets = require('./sockets');
@@ -886,6 +886,27 @@ router.get('/security/mass-messaging', verifyAdmin, async (req, res) => {
         res.status(500).json({ error: err.message }); 
     }
 });
+
+
+
+async function sendThreats(res, rows) {
+    const ids = rows.map(r => String(r.userId)).filter(id => mongoose.Types.ObjectId.isValid(id));
+    const users = await User.find({ _id: { $in: ids } }).select('fname phoneNumber').lean();
+    const names = new Map(users.map(u => [String(u._id), `${u.fname || 'No name'} (${u.phoneNumber})`]));
+    res.json({ success: true, count: rows.length, details: rows.map(r => ({ ...r, name: names.get(String(r.userId)) || 'Unknown' })) });
+}
+const weekAgo = () => new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+const threat = (path, find) => router.get(`/security/${path}`, verifyAdmin, async (req, res) => {
+    try { await sendThreats(res, await find()); }
+    catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+threat('vpn', async () => (await IPLog.find({ 'location.proxy': true, createdAt: { $gte: weekAgo() } }).sort({ createdAt: -1 }).limit(100).lean())
+    .map(l => ({ userId: l.userId, info: `IP: ${l.ip}`, time: l.createdAt })));
+threat('hijack', async () => (await Session.find({ hijackAt: { $gte: weekAgo() } }).sort({ hijackAt: -1 }).limit(100).lean())
+    .map(s => ({ userId: s.userId, info: s.hijackInfo, time: s.hijackAt })));
+threat('token-abuse', async () => (await Session.find({ lastRevokedHit: { $gte: weekAgo() } }).sort({ lastRevokedHit: -1 }).limit(100).lean())
+    .map(s => ({ userId: s.userId, info: `Token iliyofutwa imetumika mara ${s.revokedHits}`, time: s.lastRevokedHit })));
 
 // ================= ANALYTICS =================
 router.get('/analytics/retention', verifyAdmin, async (req, res) => {

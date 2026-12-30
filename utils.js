@@ -200,6 +200,15 @@ function getLocationSync(ip) {
     return { country: 'Unknown', city: 'Unknown', lat: 0, lon: 0, region: 'Unknown', source: 'fallback' };
 }
 
+
+async function checkProxy(ip) {
+    try {
+        const r = await fetch(`http://ip-api.com/json/${ip}?fields=status,proxy,hosting`, { signal: AbortSignal.timeout(3000) });
+        const d = await r.json();
+        return d.status === 'success' && !!(d.proxy || d.hosting);
+    } catch (e) { return false; }
+}
+
 // ================= RECORD USER IP (LOGIN/OTP HISTORY) =================
 async function recordUserIP(userId, req, action = 'login') {
     // Lazy load models to prevent circular dependency
@@ -207,7 +216,7 @@ async function recordUserIP(userId, req, action = 'login') {
     
     try {
         const ip = (req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.ip;
-        const location = await getLocationFromIP(ip);
+        const location = { ...(await getLocationFromIP(ip)), proxy: await checkProxy(ip) };
         const userAgent = req.headers['user-agent'] || '';
         const device = /mobile/i.test(userAgent) ? 'mobile' 
                      : /tablet/i.test(userAgent) ? 'tablet' 

@@ -1269,8 +1269,14 @@ const SessionSchema = new mongoose.Schema({
     ip: { type: String, default: '' },
     createdAt: { type: Date, default: Date.now },
     lastActive: { type: Date, default: Date.now },
-    revoked: { type: Boolean, default: false }
+    revoked: { type: Boolean, default: false },   // <-- koma ilikosekana hapa
+    lastIp: String,
+    hijackAt: Date,
+    hijackInfo: String,
+    revokedHits: { type: Number, default: 0 },
+    lastRevokedHit: Date
 });
+
 SessionSchema.index({ userId: 1, hash: 1 }, { unique: true });
 SessionSchema.index({ lastActive: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 35 });
 const Session = mongoose.model('Session', SessionSchema);

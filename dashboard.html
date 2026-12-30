@@ -1001,6 +1001,7 @@ function showSection(sectionId, tabElement) {
             }
             if (sectionId === 'security-center') {
     loadSecurityStats();
+    loadThreatCards();
 }
 
 if (sectionId === 'admin-tools') {
@@ -1741,10 +1742,10 @@ if (sectionId === 'admin-tools') {
 <div id="security-center" class="section">
     <div class="feature-grid">
         <div class="feature-card"><div class="feature-icon"><i class="fas fa-globe"></i></div><div class="feature-title">GeoIP Threat Detection</div><div class="feature-desc">Identify high-risk locations</div><div class="feature-status"><span class="badge badge-success">Active</span><span id="geoipThreatCount" style="margin-left:8px;">-</span></div></div>
-        <div class="feature-card"><div class="feature-icon"><i class="fas fa-mask"></i></div><div class="feature-title">VPN / Proxy Detection</div><div class="feature-desc">Detect anonymized connections</div><div class="feature-status"><span class="badge badge-info" style="opacity:0.7;">🚧 Coming Soon</span></div></div>
+        <div class="feature-card"><div class="feature-icon"><i class="fas fa-mask"></i></div><div class="feature-title">VPN / Proxy Detection</div><div class="feature-desc">Detect anonymized connections</div><div class="feature-status"><span>Flagged: <span id="vpnCount">-</span></span></div></div>
         <div class="feature-card"><div class="feature-icon"><i class="fas fa-exclamation-triangle"></i></div><div class="feature-title">Impossible Login</div><div class="feature-desc">Geographically impossible logins</div><div class="feature-status"><span>⚠️ Flagged: <span id="impossibleLoginCount">0</span></span></div></div>
-        <div class="feature-card"><div class="feature-icon"><i class="fas fa-fingerprint"></i></div><div class="feature-title">Session Hijack Detection</div><div class="feature-desc">Detect stolen sessions</div><div class="feature-status"><span class="badge badge-info" style="opacity:0.7;">🚧 Coming Soon</span></div></div>
-        <div class="feature-card"><div class="feature-icon"><i class="fas fa-key"></i></div><div class="feature-title">Token Abuse Detection</div><div class="feature-desc">JWT token misuse alerts</div><div class="feature-status"><span class="badge badge-info" style="opacity:0.7;">🚧 Coming Soon</span></div></div>
+        <div class="feature-card"><div class="feature-icon"><i class="fas fa-fingerprint"></i></div><div class="feature-title">Session Hijack Detection</div><div class="feature-desc">Detect stolen sessions</div><div class="feature-status"><span>Flagged: <span id="hijackCount">-</span></span></div></div>
+        <div class="feature-card"><div class="feature-icon"><i class="fas fa-key"></i></div><div class="feature-title">Token Abuse Detection</div><div class="feature-desc">JWT token misuse alerts</div><div class="feature-status"><span>Flagged: <span id="tokenCount">-</span></span></div></div>
         <div class="feature-card"><div class="feature-icon"><i class="fas fa-tachometer-alt"></i></div><div class="feature-title">Rate Limit Violations</div><div class="feature-desc">API abuse monitoring</div><div class="feature-status"><span>🚦 <span id="rateLimitViolations">0</span></span></div></div>
         <div class="feature-card"><div class="feature-icon"><i class="fas fa-robot"></i></div><div class="feature-title">AI Spam Score</div><div class="feature-desc">Machine learning spam scoring</div><div class="feature-status"><span>📊 Avg: <span id="avgSpamScore">0</span>%</span></div></div>
         <div class="feature-card"><div class="feature-icon"><i class="fas fa-envelope-open-text"></i></div><div class="feature-title">Mass Messaging Detection</div><div class="feature-desc">Bot detection</div><div class="feature-status"><span class="badge badge-warning">Monitoring</span><span id="massMessagingCount" style="margin-left:8px;">-</span></div></div>
@@ -4988,6 +4989,27 @@ document.getElementById('geoipThreatCount').closest('.feature-card').onclick =
 document.getElementById('impossibleLoginCount').closest('.feature-card').onclick =
     () => showSecurityList('Impossible Logins', '/api/security/impossible-logins');
 
+const THREATS = [['vpnCount', 'vpn', 'VPN / Proxy'], ['hijackCount', 'hijack', 'Session Hijack'], ['tokenCount', 'token-abuse', 'Token Abuse']];
+
+async function loadThreatCards() {
+    for (const [id, path] of THREATS) {
+        const { ok, data } = await callApi(`/api/security/${path}`);
+        document.getElementById(id).textContent = ok ? data.count : 'Error';
+    }
+}
+
+THREATS.forEach(([id, path, title]) => {
+    document.getElementById(id).closest('.feature-card').onclick = async () => {
+        const { ok, data } = await callApi(`/api/security/${path}`);
+        if (!ok) return showAlert(data.error || 'Failed', 'error');
+        const modal = document.getElementById('userFeatureModal');
+        const box = document.getElementById('userFeatureResults');
+        document.getElementById('userFeatureModalTitle').textContent = title;
+        modal.querySelector('.filter-bar').style.display = 'none';
+        box.innerHTML = data.details.map(d => `<div class="timeline-item"><strong>${esc(d.name)}</strong><br>${esc(d.info)}<br><small>${new Date(d.time).toLocaleString()}</small></div>`).join('') || '<div class="loading">Hakuna tukio</div>';
+        modal.classList.add('active');
+    };
+});
 
 
 // Initialize

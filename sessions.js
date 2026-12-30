@@ -21,20 +21,26 @@ function describeDevice(ua = '') {
 // Inaitwa na verifyUser: inaunda/kusasisha kipindi (session) na kuangalia kama kimeondolewa
 async function touchSession(userId, token, req) {
     const hash = hashOf(token);
+    const device = describeDevice(req.headers['user-agent']);
     const hit = cache.get(hash);
-    if (hit && Date.now() - hit.at < TTL) return { hash, revoked: hit.revoked };
+    if (hit && Date.now() - hit.at < TTL && (hit.revoked || hit.device === device)) return { hash, revoked: hit.revoked };
     const ip = (req.headers['x-forwarded-for'] || req.ip || '').toString().split(',')[0].trim();
     const run = () => Session.findOneAndUpdate(
         { userId, hash },
-        { $set: { lastActive: new Date() }, $setOnInsert: { device: describeDevice(req.headers['user-agent']), ip, createdAt: new Date() } },
+        { $set: { lastActive: new Date(), lastIp: ip }, $setOnInsert: { device, ip, createdAt: new Date() } },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     ).lean();
     let doc;
     try { doc = await run(); } catch (e) {
-        if (e && e.code === 11000) doc = await run(); // maombi mawili ya kwanza kwa wakati mmoja
+        if (e && e.code === 11000) doc = await run();
         else throw e;
     }
-    cache.set(hash, { at: Date.now(), revoked: !!doc.revoked });
+    if (doc.revoked) {
+        await Session.updateOne({ _id: doc._id }, { $inc: { revokedHits: 1 }, $set: { lastRevokedHit: new Date() } });
+    } else if (doc.device !== device) {
+        await Session.updateOne({ _id: doc._id }, { $set: { hijackAt: new Date(), hijackInfo: `${doc.device} → ${device}, IP: ${ip}` } });
+    }
+    cache.set(hash, { at: Date.now(), revoked: !!doc.revoked, device });
     return { hash, revoked: !!doc.revoked };
 }
 
