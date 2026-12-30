@@ -3524,7 +3524,7 @@ function displayUsers(users) {
     let reason = '';
     if (block) {
         const r = prompt('Enter reason for blocking:');
-        if (r === null) return; // Cancel = hakuna action
+        if (r === null) return; // Cancel = NO action
         reason = r.trim();
     }
     await runUserAction(id, btn, async () => {
@@ -4978,7 +4978,7 @@ async function showSecurityList(title, url) {
             <strong>${esc(d.name)}</strong><br>${esc(d.info)}<br>
             <small>${new Date(d.time).toLocaleString()}</small><br>
             <button class="action-btn btn-block" data-id="${esc(d.userId)}" data-name="${esc(d.name)}">Block</button>
-        </div>`).join('') || '<div class="loading">Hakuna tukio</div>';
+        </div>`).join('') || '<div class="loading">No incident</div>';
         box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => blockUser(b.dataset.id, true, b.dataset.name, b));
     } catch (e) {
         box.innerHTML = `<div class="loading">Error: ${esc(e.message)}</div>`;
@@ -5006,7 +5006,7 @@ THREATS.forEach(([id, path, title]) => {
         const box = document.getElementById('userFeatureResults');
         document.getElementById('userFeatureModalTitle').textContent = title;
         modal.querySelector('.filter-bar').style.display = 'none';
-        box.innerHTML = data.details.map(d => `<div class="timeline-item"><strong>${esc(d.name)}</strong><br>${esc(d.info)}<br><small>${new Date(d.time).toLocaleString()}</small></div>`).join('') || '<div class="loading">Hakuna tukio</div>';
+        box.innerHTML = data.details.map(d => `<div class="timeline-item"><strong>${esc(d.name)}</strong><br>${esc(d.info)}<br><small>${new Date(d.time).toLocaleString()}</small></div>`).join('') || '<div class="loading">No incident</div>';
         modal.classList.add('active');
     };
 });
