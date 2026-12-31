@@ -145,8 +145,8 @@ router.post('/request-otp', async (req, res) => {
         if (user && user.otpRequestBlockedUntil && now >= user.otpRequestBlockedUntil) requestCount = 0;
         requestCount += 1;
         
-        const otp = crypto.randomInt(10000000, 100000000).toString();
-        const expires = new Date(Date.now() + 3 * 60 * 1000);
+       const otp = crypto.randomInt(100000, 1000000).toString();
+        const expires = new Date(Date.now() + 5 * 60 * 1000);
         const updateData = { otp, otpExpires: expires, otpRequestCount: requestCount, otpVerifyAttempts: 0, otpVerifyBlockedUntil: null };
         if (requestCount >= 2) updateData.otpRequestBlockedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
         
@@ -157,7 +157,7 @@ router.post('/request-otp', async (req, res) => {
 
 if (process.env.AT_API_KEY) {
     try {
-        await sendSms(cleanPhone, `GtalkLite code: ${otp}. Expires in 3 minutes.`);
+        await sendSms(cleanPhone, `GtalkLite code: ${otp}. Expires in 5 minutes.`);
     } catch (e) {
         console.error('SMS error:', e.message);
         return res.status(502).json({ success: false, message: 'Could not send OTP. Try again.' });
@@ -166,7 +166,7 @@ if (process.env.AT_API_KEY) {
     console.log('DEV OTP for', cleanPhone, ':', otp);
 }
 
-        res.json({ success: true, message: "OTP sent successfully", expiresIn: 180, attemptsLeft: Math.max(0, 2 - requestCount) });
+        res.json({ success: true, message: "OTP sent successfully", expiresIn: 300, attemptsLeft: Math.max(0, 2 - requestCount) });
     } catch (err) {
         console.error('OTP request error:', err);
         res.status(500).json({ success: false, message: "OTP error" });

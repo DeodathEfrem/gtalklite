@@ -3042,7 +3042,7 @@ async function checkActionOtp(me, purpose, code) {
     return { doc };
 }
 async function issueActionOtp(me, purpose, payload) {
-    const otp = String(crypto.randomInt(10000000, 100000000));
+   const otp = String(crypto.randomInt(100000, 1000000));
     await ActionOtp.deleteMany({ userId: me, purpose });
     await ActionOtp.create({ userId: me, purpose, payload, codeHash: sha(otp), expiresAt: new Date(Date.now() + 5 * 60 * 1000) });
     return otp;
