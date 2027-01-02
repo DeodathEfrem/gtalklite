@@ -2459,22 +2459,80 @@ function removeTargetedMedia() {
             } catch(e) { console.error('Load broadcast history error:', e); }
         }
         
-        function displayBroadcastHistory(history) {
-            const historyDiv = document.getElementById('broadcastHistoryList');
-            if (!history || history.length === 0) {
-                historyDiv.innerHTML = '<div class="history-item">No broadcasts yet</div>';
-                return;
-            }
-            historyDiv.innerHTML = history.slice(0, 50).map(item => `
-                <div class="history-item">
-                    <strong>${new Date(item.sentAt).toLocaleString()}</strong><br>
-                    ${item.mediaType && item.mediaType !== 'text' ? `<i class="fas ${item.mediaType === 'image' ? 'fa-image' : 'fa-video'}"></i> ${item.mediaType.toUpperCase()}: ` : ''}
-                    ${item.message?.substring(0, 100) || 'No text'}<br>
-                    <small>Target: ${item.target || 'all'} | Recipients: ${item.recipients || 0}</small>
-                    ${item.mediaUrl ? `<br><a href="${item.mediaUrl}" target="_blank" style="color: #667eea;">View Media</a>` : ''}
-                </div>
-            `).join('');
+      const decodeText = (s) => new DOMParser().parseFromString(s || '', 'text/html').documentElement.textContent;
+
+function displayBroadcastHistory(history) {
+    const box = document.getElementById('broadcastHistoryList');
+    if (!history || !history.length) { box.innerHTML = '<div class="history-item">No broadcasts yet</div>'; return; }
+    box.innerHTML = history.slice(0, 50).map(item => {
+        const btn = (act, cls, label) => `<button class="action-btn ${cls}" onclick="historyAction('${act}','${item._id}')">${label}</button>`;
+        return `<div class="history-item">
+            <strong>${new Date(item.sentAt).toLocaleString()}</strong><br>
+            ${esc(decodeText(item.message).substring(0, 100)) || 'No text'}<br>
+            <small>Target: ${esc(item.target || 'all')} | Recipients: ${item.recipients || 0}</small><br>
+            ${btn('view', 'btn-view', item.mediaType === 'video' ? '▶ Play' : 'View')}
+            ${item.mediaUrl ? btn('download', 'btn-logout', 'Download') : ''}
+            ${btn('copy', 'btn-replay', 'Copy')}
+            ${btn('reuse', 'btn-restore', 'Reuse')}
+            ${btn('delete', 'btn-delete', 'Delete')}
+        </div>`;
+    }).join('');
+}
+
+async function mediaFile(item) {
+    const res = await fetch(item.mediaUrl);
+    if (!res.ok) throw new Error('Media file not found');
+    const blob = await res.blob();
+    return new File([blob], item.mediaUrl.split('/').pop(), { type: blob.type });
+}
+
+async function historyAction(action, id) {
+    const item = allBroadcastHistory.find(x => x._id === id);
+    if (!item) return;
+    const text = decodeText(item.message);
+    try {
+        if (action === 'view') {
+            const media = !item.mediaUrl ? '' : item.mediaType === 'video'
+                ? `<video src="${esc(item.mediaUrl)}" controls autoplay style="max-width:100%;max-height:60vh;"></video>`
+                : `<img src="${esc(item.mediaUrl)}" style="max-width:100%;max-height:60vh;">`;
+            const modal = document.createElement('div');
+            modal.className = 'audit-modal active';
+            modal.innerHTML = `<div class="audit-modal-content"><div class="audit-modal-body" style="text-align:center;color:var(--text-primary);">
+                ${media}<p style="white-space:pre-wrap;margin:15px 0;">${esc(text)}</p><button class="action-btn btn-block">Close</button></div></div>`;
+            modal.querySelector('button').onclick = () => modal.remove();
+            document.body.appendChild(modal);
+        } else if (action === 'copy') {
+            await navigator.clipboard.writeText(text || location.origin + item.mediaUrl);
+            showAlert('Copied', 'success');
+        } else if (action === 'download') {
+            const file = await mediaFile(item);
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(file);
+            a.download = file.name;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        } else if (action === 'reuse') {
+            const targeted = (item.target || '').startsWith('targeted:');
+            const box = document.getElementById(targeted ? 'targetedBroadcastMessage' : 'broadcastMessage');
+            box.value = text;
+            if (item.mediaUrl) {
+                const dt = new DataTransfer();
+                dt.items.add(await mediaFile(item));
+                const kind = item.mediaType === 'video' ? 'Video' : 'Image';
+                const input = document.getElementById(targeted ? `targeted${kind}Upload` : `${kind.toLowerCase()}Upload`);
+                input.files = dt.files;
+                input.dispatchEvent(new Event('change'));
+            } else if (targeted) removeTargetedMedia(); else removeMedia();
+            box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            showAlert('Check the target, then press Send', 'info');
+        } else if (action === 'delete') {
+            if (!confirm('Delete this broadcast from history?')) return;
+            const { ok, data } = await callApi(`/api/admin/broadcast-history/${id}`, { method: 'DELETE' });
+            if (!ok) return showAlert(data.error || 'Failed', 'error');
+            loadBroadcastHistory();
         }
+    } catch (e) { showAlert('Error: ' + e.message, 'error'); }
+}
         
         function filterBroadcastHistory() {
             const searchTerm = document.getElementById('broadcastHistorySearch').value.toLowerCase();

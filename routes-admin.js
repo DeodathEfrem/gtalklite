@@ -5,6 +5,18 @@
 
 const express = require('express');
 const router = express.Router();
+
+const multer = require('multer');
+const BROADCAST_MIME = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov'
+};
+const cloudBroadcast = multer({
+    storage: require('./cloud')(BROADCAST_MIME),
+    limits: { fileSize: 100 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => (BROADCAST_MIME[file.mimetype] ? cb(null, true) : cb(new Error('Choose a photo or a video')))
+});
+
 const mongoose = require('mongoose');
 
 const sessions = require('./sessions');
@@ -211,7 +223,7 @@ router.post('/admin/broadcast', verifyAdmin, async (req, res) => {
 });
 
 // ================= MEDIA BROADCAST =================
-router.post('/admin/broadcast-media', verifyAdmin, broadcastUpload.single('media'), async (req, res) => {
+router.post('/admin/broadcast-media', verifyAdmin, cloudBroadcast.single('media'), async (req, res) => {
     try {
         let { message, type, target } = req.body;
         message = sanitizeInput(message);
@@ -221,7 +233,7 @@ router.post('/admin/broadcast-media', verifyAdmin, broadcastUpload.single('media
 
         if (mediaFile) {
             mediaFilename = mediaFile.filename;
-            mediaUrl = `/broadcast_uploads/${mediaFile.filename}`;
+            mediaUrl = `/uploads/${mediaFile.filename}`;
             mediaSize = mediaFile.size;
             if (mediaFile.mimetype.startsWith('image/')) mediaType = 'image';
             else if (mediaFile.mimetype.startsWith('video/')) mediaType = 'video';
@@ -258,6 +270,20 @@ router.get('/admin/broadcast-history', verifyAdmin, async (req, res) => {
         res.status(500).json({ error: err.message });
     }
 });
+
+
+
+router.delete('/admin/broadcast-history/:id', verifyAdmin, async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid ID' });
+        const doc = await Broadcast.findByIdAndDelete(id) || await BroadcastMedia.findByIdAndDelete(id);
+        if (!doc) return res.status(404).json({ error: 'Not found' });
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+
 
 // ================= EMERGENCY ALERT =================
 router.post('/admin/emergency-alert', verifyAdmin, async (req, res) => {
@@ -330,7 +356,7 @@ router.post('/admin/broadcast-targeted', verifyAdmin, async (req, res) => {
     }
 });
 
-router.post('/admin/broadcast-targeted-media', verifyAdmin, broadcastUpload.single('media'), async (req, res) => {
+router.post('/admin/broadcast-targeted-media', verifyAdmin, cloudBroadcast.single('media'), async (req, res) => {
     try {
         let { message, gender, country, onlineOnly } = req.body;
         message = sanitizeInput(message);
@@ -340,7 +366,7 @@ router.post('/admin/broadcast-targeted-media', verifyAdmin, broadcastUpload.sing
         let mediaType = 'text', mediaUrl = null, mediaFilename = null, mediaSize = 0;
 
         if (mediaFile) {
-            mediaFilename = mediaFile.filename; mediaUrl = `/broadcast_uploads/${mediaFile.filename}`; mediaSize = mediaFile.size;
+            mediaFilename = mediaFile.filename; mediaUrl = `/uploads/${mediaFile.filename}`; mediaSize = mediaFile.size;
             if (mediaFile.mimetype.startsWith('image/')) mediaType = 'image';
             else if (mediaFile.mimetype.startsWith('video/')) mediaType = 'video';
         }
