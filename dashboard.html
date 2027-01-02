@@ -1692,8 +1692,8 @@ if (sectionId === 'admin-tools') {
 
         <div class="feature-grid">
             <div class="feature-card" onclick="openEmergencyAlert()"><div class="feature-icon"><i class="fas fa-broadcast-tower"></i></div><div class="feature-title">Emergency Alert</div><div class="feature-desc">Send urgent priority broadcast</div><div class="feature-status"><span class="badge badge-danger">Priority</span></div></div>
-            <div class="feature-card"><div class="feature-icon"><i class="fas fa-chart-bar"></i></div><div class="feature-title">Delivery Status</div><div class="feature-desc">Track broadcast delivery rates</div><div class="feature-status"><span>📊 Analytics</span></div></div>
-            <div class="feature-card"><div class="feature-icon"><i class="fas fa-chart-pie"></i></div><div class="feature-title">Recipient Analytics</div><div class="feature-desc">Open rates and engagement</div><div class="feature-status"><span>📈 Insights</span></div></div>
+            <div class="feature-card" onclick="openBroadcastStats('delivery')"><div class="feature-icon"><i class="fas fa-chart-bar"></i></div><div class="feature-title">Delivery Status</div><div class="feature-desc">Track broadcast delivery rates</div><div class="feature-status"><span>📊 Analytics</span></div></div>
+            <div class="feature-card" onclick="openBroadcastStats('recipients')"><div class="feature-icon"><i class="fas fa-chart-pie"></i></div><div class="feature-title">Recipient Analytics</div><div class="feature-desc">Open rates and engagement</div><div class="feature-status"><span>📈 Insights</span></div></div>
         </div>
         <div class="broadcast-history">
             <h4 style="color:var(--text-primary);margin-bottom:15px;"><i class="fas fa-history"></i> Broadcast History</h4>
@@ -5069,6 +5069,20 @@ THREATS.forEach(([id, path, title]) => {
     };
 });
 
+
+async function openBroadcastStats(kind) {
+    const { ok, data } = await callApi('/api/admin/broadcast-stats');
+    if (!ok) return showAlert(data.error || 'Failed', 'error');
+    const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+    const modal = document.getElementById('userFeatureModal');
+    modal.querySelector('.filter-bar').style.display = 'none';
+    document.getElementById('userFeatureModalTitle').textContent = kind === 'delivery' ? 'Delivery Status (30 days)' : 'Recipient Analytics (30 days)';
+    const lines = kind === 'delivery'
+        ? data.days.map(d => `${d._id}: sent ${d.sent}, read ${d.read} (${pct(d.read, d.sent)}%)`)
+        : [`Recipients: ${data.recipients}`, `Read at least one: ${data.readers} (${pct(data.readers, data.recipients)}%)`, `Never read: ${data.recipients - data.readers}`];
+    document.getElementById('userFeatureResults').innerHTML = lines.map(l => `<div class="timeline-item">${l}</div>`).join('') || '<div class="loading">No data</div>';
+    modal.classList.add('active');
+}
 
 // Initialize
         loadTheme();

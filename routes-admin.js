@@ -819,4 +819,19 @@ if (source === 'session') {
 });
 
 
+
+
+router.get('/admin/broadcast-stats', verifyAdmin, async (req, res) => {
+    try {
+        const { Notice } = require('./models');
+        const match = { type: { $ne: 'welcome' }, createdAt: { $gte: new Date(Date.now() - 30 * 86400000) } };
+        const read = { $sum: { $cond: [{ $ifNull: ['$readAt', false] }, 1, 0] } };
+        const [days, people] = await Promise.all([
+            Notice.aggregate([{ $match: match }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Africa/Dar_es_Salaam' } }, sent: { $sum: 1 }, read } }, { $sort: { _id: -1 } }]),
+            Notice.aggregate([{ $match: match }, { $group: { _id: '$userId', read } }])
+        ]);
+        res.json({ success: true, days, recipients: people.length, readers: people.filter(p => p.read > 0).length });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 module.exports = router;
